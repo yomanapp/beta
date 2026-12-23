@@ -156,3 +156,4 @@ mark{background:light-dark(#fde68a,#6b5a1a);color:inherit;border-radius:2px}
 .pcat{display:flex;align-items:center;gap:8px;min-height:38px;padding:4px 10px;border-radius:8px;font-size:14px;text-align:start}
 .pcat b{margin-inline-start:auto;font-weight:400;font-size:13px;opacity:.6}.pcat.on{background:#ffffff24;font-weight:600}
 .top h1 .beta{display:inline-block;margin-inline-start:8px;padding:1px 8px;border-radius:10px;background:#c4643c;color:#fff;font:600 12px/1.6 Assistant,sans-serif;vertical-align:middle}
+.srow .eye.off{opacity:1;color:#e8a27e}
