@@ -25,6 +25,8 @@ const openP=new Set(),openB=new Set();
 const bks=()=>Array.isArray(S.books)?S.books:(S.books=[]);
 const pBook=p=>p&&p.book&&bks().some(b=>b.id===p.book)?p.book:'';
 const bookOf=e=>pBook(perOf(e));
+const apartE=e=>e.cats.some(id=>S.cats.find(c=>c.id===id)?.apart); /* pages shown only inside their separate category */
+const showIn=(e,fc)=>fc?e.cats.includes(fc)&&(!apartE(e)||!!S.cats.find(c=>c.id===fc)?.apart):!apartE(e);
 
 /* ---------- crypto ---------- */
 const enc=new TextEncoder(),dec=new TextDecoder();
@@ -237,15 +239,15 @@ function bookLast(b){const ds=S.entries.filter(e=>!isEmpty(e)&&perOf(e)&&bookOf(
 function bookList(){const l=[...bks()].sort((x,y)=>bookLast(y).localeCompare(bookLast(x)));if(!l.length||S.periods.some(p=>!pBook(p)))l.push({id:'',name:l.length?'ללא ספר':'כל התקופות'});return l}
 function perCats(p){const lib=!cur,es=S.entries.filter(e=>perOf(e)===p&&!isEmpty(e)),cs=S.cats.filter(c=>es.some(e=>e.cats.includes(c.id)));if(!cs.length)return'';
  return `<div class="pcats">${cs.map(c=>`<button class="pcat ${lib&&fP===p.id&&fC===c.id?'on':''}" data-fpc="${esc(p.id)}|${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}<b>${es.filter(e=>e.cats.includes(c.id)).length}</b></button>`).join('')}</div>`}
-function perRow(p){const cnt=f=>S.entries.filter(f).length,lib=!cur;return `<div class="srow ${lib&&fP===p.id?'on':''}"><button data-fp="${esc(p.id)}"><span>${esc(p.name)}<small>${sd(p.from)} – ${p.to?sd(p.to):'היום'}</small></span></button><b>${cnt(e=>perOf(e)===p)}</b><button class="xp ${openP.has(p.id)?'open':''}" data-xp="${esc(p.id)}" aria-label="הצג קטעים" aria-expanded="${openP.has(p.id)}">${ic.down}</button><button class="ed" data-ep="${esc(p.id)}" aria-label="עריכת תקופה">${ic.edit}</button></div>${openP.has(p.id)?`<div class="sub">${perCats(p)}${inOrder(p,sorted().filter(e=>perOf(e)===p&&(!(lib&&fP===p.id&&fC)||e.cats.includes(fC)))).map(e=>`<a href="#${esc(e.id)}" class="${cur===e?'on':''}">${esc(titleOf(e))}<small>${esc(fdate(e))}</small></a>`).join('')||'<a><small>אין עדיין קטעים</small></a>'}</div>`:''}`}
+function perRow(p){const cnt=f=>S.entries.filter(f).length,lib=!cur;return `<div class="srow ${lib&&fP===p.id?'on':''}"><button data-fp="${esc(p.id)}"><span>${esc(p.name)}<small>${sd(p.from)} – ${p.to?sd(p.to):'היום'}</small></span></button><b>${cnt(e=>perOf(e)===p&&!apartE(e))}</b><button class="xp ${openP.has(p.id)?'open':''}" data-xp="${esc(p.id)}" aria-label="הצג קטעים" aria-expanded="${openP.has(p.id)}">${ic.down}</button><button class="ed" data-ep="${esc(p.id)}" aria-label="עריכת תקופה">${ic.edit}</button></div>${openP.has(p.id)?`<div class="sub">${perCats(p)}${inOrder(p,sorted().filter(e=>perOf(e)===p&&showIn(e,lib&&fP===p.id?fC:''))).map(e=>`<a href="#${esc(e.id)}" class="${cur===e?'on':''}">${esc(titleOf(e))}<small>${esc(fdate(e))}</small></a>`).join('')||'<a><small>אין עדיין קטעים</small></a>'}</div>`:''}`}
 function renderSide(){
  if(!bks().length)openB.add('-');
  const cnt=f=>S.entries.filter(f).length,lib=!cur;
  $('#side').innerHTML=`
- <div class="srow ${lib&&!fB&&!fP&&!fC?'on':''}"><button data-all>כל היומן</button><b>${S.entries.length}</b></div>
+ <div class="srow ${lib&&!fB&&!fP&&!fC?'on':''}"><button data-all>כל היומן</button><b>${cnt(e=>!apartE(e))}</b></div>
  <h4>ספרים<button data-addb aria-label="ספר חדש">+</button></h4>
  ${bookList().map(b=>{const ps=S.periods.filter(p=>pBook(p)===b.id).sort((x,y)=>(y.from||'').localeCompare(x.from||''));const open=openB.has(b.id||'-');
-  return `<div class="srow book ${lib&&fB===(b.id||'-')&&!fP?'on':''}"><button data-fb="${esc(b.id)}"><span class="bk">${ic.book}</span><span>${esc(b.name)}<small>${ps.length} תקופות</small></span></button><b>${cnt(e=>perOf(e)&&bookOf(e)===b.id)}</b><button class="xp ${open?'open':''}" data-xb="${esc(b.id||'-')}" aria-label="הצג תקופות" aria-expanded="${open}">${ic.down}</button>${b.id?`<button class="ed" data-eb="${esc(b.id)}" aria-label="עריכת ספר">${ic.edit}</button>`:'<span class="edsp"></span>'}</div>
+  return `<div class="srow book ${lib&&fB===(b.id||'-')&&!fP?'on':''}"><button data-fb="${esc(b.id)}"><span class="bk">${ic.book}</span><span>${esc(b.name)}<small>${ps.length} תקופות</small></span></button><b>${cnt(e=>perOf(e)&&bookOf(e)===b.id&&!apartE(e))}</b><button class="xp ${open?'open':''}" data-xb="${esc(b.id||'-')}" aria-label="הצג תקופות" aria-expanded="${open}">${ic.down}</button>${b.id?`<button class="ed" data-eb="${esc(b.id)}" aria-label="עריכת ספר">${ic.edit}</button>`:'<span class="edsp"></span>'}</div>
   ${open?`<div class="pers">${ps.map(perRow).join('')||'<p class="note" style="color:inherit;opacity:.6;margin:4px 10px">אין עדיין תקופות בספר הזה</p>'}<button class="addp" data-addp="${esc(b.id)}">+ תקופה חדשה</button></div>`:''}`}).join('')}
  <h4>קטגוריות<button data-addc aria-label="קטגוריה חדשה">+</button></h4>
  ${S.cats.map(c=>`<div class="srow ${lib&&fC===c.id?'on':''}"><button data-fc="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button><b>${cnt(e=>e.cats.includes(c.id))}</b><button class="ed" data-ec="${esc(c.id)}" aria-label="עריכת קטגוריה">${ic.edit}</button></div>`).join('')}
@@ -264,7 +266,7 @@ function renderLib(){
  const ql=q.toLowerCase();
  const inView=e=>!isEmpty(e)&&(!fP||perOf(e)?.id===fP)&&(!fB||fP||(fB==='-'?!bookOf(e):bookOf(e)===fB));
  const viewCats=new Set(sorted().filter(inView).flatMap(e=>e.cats));
- const list=sorted().filter(e=>inView(e)&&(!fC||e.cats.includes(fC))&&(!q||(titleOf(e)+' '+text(e)+' '+e.place).toLowerCase().includes(ql)));
+ const list=sorted().filter(e=>inView(e)&&showIn(e,fC)&&(!q||(titleOf(e)+' '+text(e)+' '+e.place).toLowerCase().includes(ql)));
  const groups=[];
  for(const e of list){const p=perOf(e);const k=p?p.id:'_';let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,p,items:[]});g.items.push(e)}
  groups.forEach(g=>inOrder(g.p,g.items));
@@ -530,8 +532,8 @@ function bookDlg(b){
 }
 const colors=['#d0708a','#4f86c6','#4c9a6a','#d39a2e','#8a6fc4','#c4643c','#3a9fa3','#7d7d7d'];
 function catDlg(c){
- openDlg(`<h3>${c?'עריכת קטגוריה':'קטגוריה חדשה'}</h3><label for="cn">שם</label><input type="text" id="cn" name="n" required value="${esc(c?.name)}" placeholder="למשל: חלומות"><label>צבע</label><div class="sw">${colors.map((k,i)=>`<label><input type="radio" name="c" value="${k}" ${(c?c.color===k:i===0)?'checked':''}><span style="background:${k}"></span></label>`).join('')}</div>`,
- fd=>{const o={name:fd.get('n').trim(),color:fd.get('c')};if(!o.name)return false;if(c)Object.assign(c,o);else S.cats.push({id:newId('c'),...o});metaTouch()},
+ openDlg(`<h3>${c?'עריכת קטגוריה':'קטגוריה חדשה'}</h3><label for="cn">שם</label><input type="text" id="cn" name="n" required value="${esc(c?.name)}" placeholder="למשל: חלומות"><label>צבע</label><div class="sw">${colors.map((k,i)=>`<label><input type="radio" name="c" value="${k}" ${(c?c.color===k:i===0)?'checked':''}><span style="background:${k}"></span></label>`).join('')}</div><label class="chk"><input type="checkbox" name="a" ${c?.apart?'checked':''}> קטגוריה נפרדת — הדפים שלה מופיעים רק כשבוחרים בה, ולא ברשימה הכללית</label>`,
+ fd=>{const o={name:fd.get('n').trim(),color:fd.get('c'),apart:fd.has('a')};if(!o.name)return false;if(c)Object.assign(c,o);else S.cats.push({id:newId('c'),...o});metaTouch()},
  c?()=>{S.cats=S.cats.filter(x=>x!==c);S.entries.forEach(e=>{if(e.cats.includes(c.id)){e.cats=e.cats.filter(x=>x!==c.id);touch(e)}});if(fC===c.id)fC='';metaTouch()}:null);
 }
 function placeDlg(){
