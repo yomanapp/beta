@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta name="theme-color" content="#3a2a20">
+<title>היומן שלי</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Frank+Ruhl+Libre:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <button class="ib menu" id="menuBtn" aria-label="תפריט"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="ib" id="hback" href="#" aria-label="חזרה לכל היומן" title="חזרה לכל היומן" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+  <h1>היומן שלי</h1>
+  <div class="htools" id="htools"></div>
+  <span id="sync"></span>
+</header>
+<div class="scrim" id="scrim"></div>
+<div class="app">
+  <aside id="side"></aside>
+  <main id="main"></main>
+</div>
+<div class="ov" id="dlg" hidden><form class="box" id="dlgForm"></form></div>
+<div class="ov" id="recOv" hidden><div class="box rec">
+  <h3 id="recH">מקליט…</h3>
+  <div class="pulse" id="recP"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+  <div class="rt" id="recT">0:00</div>
+  <div class="live" id="recLive"></div>
+  <p class="note" id="recNote"></p>
+  <details class="cmds"><summary>פקודות קוליות</summary><p>אומרים את המילה בקול, והיא הופכת לסימן:</p><ul><li><b>נקודה</b> .</li><li><b>פסיק</b> ,</li><li><b>נקודתיים</b> :</li><li><b>מקף</b> –</li><li><b>סימן שאלה</b> ?</li><li><b>סימן קריאה</b> !</li><li><b>שלוש נקודות</b> …</li><li><b>שורה חדשה</b> ↵</li><li><b>פסקה חדשה</b> ↵↵</li><li><b>קו מפריד</b> ⎯</li></ul></details>
+  <div class="acts" style="justify-content:center"><button type="button" class="pri" id="recStop">עצור והכנס לדף</button><button type="button" id="recGo" hidden>המשך הקלטה</button><button type="button" id="recCancel">ביטול</button></div>
+</div></div>
+<div class="gate" id="gate"><form class="box" id="gbox" autocomplete="on"><h2>היומן שלי</h2><p>טוען…</p></form></div>
+<div class="toast" id="toast" hidden></div>
+<div class="upd" id="upd" hidden><span>גרסה חדשה של היומן מוכנה</span><button type="button" id="updGo">רענון</button></div>
+<script src="config.js"></script>
+<script src="shims.js"></script>
+<script src="app.js"></script>
+<script>
+/* offline + updates */
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    const ask=w=>{const u=document.getElementById('upd');u.hidden=false;document.getElementById('updGo').onclick=()=>w.postMessage('skip')};
+    if(reg.waiting&&navigator.serviceWorker.controller)ask(reg.waiting);
+    reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)ask(w)})});
+    setInterval(()=>reg.update().catch(()=>{}),30*60*1000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{})});
+  }).catch(()=>{});
+  const hadCtl=!!navigator.serviceWorker.controller;let reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!hadCtl||reloaded)return;reloaded=true;location.reload()});
+}
+</script>
+</body>
+</html>
