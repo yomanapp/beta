@@ -51,7 +51,7 @@ main{padding:16px max(4vw,12px) 110px;max-width:820px;width:100%;margin:0 auto}
 .search{display:flex;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:0 12px;height:48px}
 .search input{flex:1;border:0;background:none;font-size:16px;outline:none}
 .search svg{width:18px;opacity:.5}
-.chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 4px;scrollbar-width:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0 4px}
 .chip{flex:none;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--line);background:var(--paper);font-size:14px;white-space:nowrap}
 .chip.on{border-color:var(--ink);font-weight:600}
 .filt{display:flex;align-items:center;gap:8px;margin:14px 2px 0;font-size:14px;color:var(--mute)}
