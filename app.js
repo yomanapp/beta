@@ -190,6 +190,13 @@ async function importFiles(files){
   const txt=await f.text();
   if(/\.json$/i.test(f.name)){let j;try{j=JSON.parse(txt)}catch(e){toast('קובץ JSON לא תקין: '+f.name);continue}
    if(j.format!=='yomani-export'){toast('הקובץ '+f.name+' לא נראה כמו גיבוי של היומן');continue}
+   for(const op of j.catOps||[]){ /* delete a category, or merge one into another; pages keep their text */
+    const from=op.del||op.merge;if(!S.cats.some(c=>c.id===from))continue;
+    if(op.merge&&op.into&&!S.cats.some(c=>c.id===op.into))continue;
+    for(const e of S.entries)if(e.cats.includes(from)){e.cats=e.cats.filter(x=>x!==from);if(op.into&&!e.cats.includes(op.into))e.cats.push(op.into);touch(e)}
+    S.cats=S.cats.filter(c=>c.id!==from);if(fC===from)fC='';
+    if(op.into&&op.name){const t=S.cats.find(c=>c.id===op.into);if(t)t.name=op.name}
+   }
    for(const b of j.books||[]){const ex=bks().find(x=>x.id===b.id);if(!ex)S.books.push({id:b.id,name:b.name});else if(b.replace)ex.name=b.name}
    for(const p0 of j.periods||[]){const p={...p0};if(p.bookName){const nm=p.bookName.trim();let b=bks().find(x=>x.name.trim()===nm);if(!b){b={id:newId('b'),name:nm};S.books.push(b)}p.book=b.id;delete p.bookName}const ex=S.periods.find(x=>x.id===p.id);if(!ex){if(!p.name||!p.from)continue;const q={...p};delete q.replace;S.periods.push(q)}else{if(p.replace)for(const k of ['name','from','to','book'])if(k in p)ex[k]=p[k];if(p.book&&!pBook(ex))ex.book=p.book}}
    for(const c of j.cats||[]){const ex=S.cats.find(x=>x.id===c.id);if(!ex){const q={...c};delete q.replace;S.cats.push(q)}else if(c.replace){ex.name=c.name;if(c.color)ex.color=c.color}}
