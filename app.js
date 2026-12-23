@@ -259,7 +259,7 @@ function renderSide(){
   return `<div class="srow book ${lib&&fB===(b.id||'-')&&!fP?'on':''}"><button data-fb="${esc(b.id)}"><span class="bk">${ic.book}</span><span>${esc(b.name)}<small>${ps.length} תקופות</small></span></button><b>${cnt(e=>perOf(e)&&bookOf(e)===b.id&&!apartE(e))}</b><button class="xp ${open?'open':''}" data-xb="${esc(b.id||'-')}" aria-label="הצג תקופות" aria-expanded="${open}">${ic.down}</button>${b.id?`<button class="ed" data-eb="${esc(b.id)}" aria-label="עריכת ספר">${ic.edit}</button>`:'<span class="edsp"></span>'}</div>
   ${open?`<div class="pers">${ps.map(perRow).join('')||'<p class="note" style="color:inherit;opacity:.6;margin:4px 10px">אין עדיין תקופות בספר הזה</p>'}<button class="addp" data-addp="${esc(b.id)}">+ תקופה חדשה</button></div>`:''}`}).join('')}
  <h4>קטגוריות<button data-addc aria-label="קטגוריה חדשה">+</button></h4>
- ${S.cats.map(c=>`<div class="srow ${lib&&fC===c.id?'on':''}"><button data-fc="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button><b>${cnt(e=>e.cats.includes(c.id))}</b><button class="ed eye ${c.apart?'off':''}" data-ap="${esc(c.id)}" aria-pressed="${!!c.apart}" aria-label="${c.apart?'הדפים מוסתרים מהרשימה הכללית — לחץ כדי להציג':'הדפים מופיעים ברשימה הכללית — לחץ כדי להסתיר'}" title="${c.apart?'מוסתר מהרשימה הכללית':'מופיע ברשימה הכללית'}">${c.apart?ic.eyeOff:ic.eye}</button><button class="ed" data-ec="${esc(c.id)}" aria-label="עריכת קטגוריה">${ic.edit}</button></div>`).join('')}
+ ${S.cats.map(c=>`<div class="srow ${lib&&fC===c.id&&!fB&&!fP?'on':''}"><button data-fca="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button><b>${cnt(e=>e.cats.includes(c.id))}</b><button class="ed eye ${c.apart?'off':''}" data-ap="${esc(c.id)}" aria-pressed="${!!c.apart}" aria-label="${c.apart?'הדפים מוסתרים מהרשימה הכללית — לחץ כדי להציג':'הדפים מופיעים ברשימה הכללית — לחץ כדי להסתיר'}" title="${c.apart?'מוסתר מהרשימה הכללית':'מופיע ברשימה הכללית'}">${c.apart?ic.eyeOff:ic.eye}</button><button class="ed" data-ec="${esc(c.id)}" aria-label="עריכת קטגוריה">${ic.edit}</button></div>`).join('')}
  <div class="sfoot"><p>מוצפן בסיסמה שלך. ${window.JSync&&JSync.wanted()?'מסונכרן ל־Google Drive שלך.':'נשמר במכשיר הזה.'} עובד גם בלי אינטרנט.</p>
  ${window.JSync&&JSync.configured()?(JSync.wanted()?'<button data-syncnow>סנכרון עכשיו</button><button data-syncoff>ניתוק הסנכרון</button>':'<button data-syncon>חיבור סנכרון ל־Google</button>'):''}
  <button data-impfiles>ייבוא קבצים (פתקים, גיבוי)</button><button data-export>הורדת גיבוי</button><button data-aikey>כותרת AI — מפתח</button>
@@ -651,6 +651,7 @@ document.addEventListener('click',ev=>{
  else if(d.eb)bookDlg(bks().find(b=>b.id===d.eb));
  else if(d.fpc){const[pp,cc]=d.fpc.split('|');const same=fP===pp&&fC===cc;fP=pp;fC=same?'':cc;fB=pBook(S.periods.find(x=>x.id===pp))||'-';openP.add(pp);cur?location.hash='':route()}
  else if(d.fp){fP=fP===d.fp?'':d.fp;fC='';if(fP){fB=pBook(S.periods.find(x=>x.id===fP))||'-'}cur?location.hash='':route()}
+ else if(d.fca){const same=fC===d.fca&&!fB&&!fP;fB='';fP='';fC=same?'':d.fca;cur?location.hash='':route()}
  else if(d.fc){fC=fC===d.fc?'':d.fc;cur?location.hash='':route()}
  else if(d.xp){openP.has(d.xp)?openP.delete(d.xp):openP.add(d.xp);renderSide()}
  else if('addp' in d)periodDlg(null,d.addp);
