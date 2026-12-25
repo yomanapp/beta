@@ -115,6 +115,9 @@ const Sync = (() => {
   async function getToken(interactive) {
     if (token && tokenExp > Date.now() + 60000) return token;
     if (!configured()) throw new Error('not-configured');
+    // never open Google's sign-in window by itself: that pulls the person out of the app in the middle of writing.
+    // Pages stay saved on the device; sync waits until the person taps the sync mark.
+    if (!interactive) throw new Error('auth');
     await loadGis();
     return new Promise((res, rej) => {
       tokenClient = google.accounts.oauth2.initTokenClient({
@@ -128,7 +131,7 @@ const Sync = (() => {
         },
         error_callback: () => rej(new Error('auth'))
       });
-      tokenClient.requestAccessToken({ prompt: interactive ? 'consent' : '' });
+      tokenClient.requestAccessToken({ prompt: wanted() ? '' : 'consent' }); // after the first time: no consent screen again
     });
   }
   async function api(path, opts = {}, raw) {
