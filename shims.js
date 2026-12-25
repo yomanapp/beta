@@ -112,32 +112,66 @@ const Sync = (() => {
       s.onload = () => res(); s.onerror = () => rej(new Error('gis')); document.head.appendChild(s);
     });
   }
+  const AUTH = String(CFG.authServer || '').replace(/\/+$/, '');
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+  function keep(at, exp) {
+    token = at; tokenExp = Date.now() + (Number(exp) || 3600) * 1000;
+    ls.set('jg-token', JSON.stringify({ v: token, exp: tokenExp })); ls.set('jg-on', '1');
+    return token;
+  }
+  async function post(p, b) {
+    const r = await fetch(AUTH + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    return { status: r.status, j: await r.json().catch(() => ({})) };
+  }
+  // with the helper server: a long-lived permission kept (sealed) on this device, renewed quietly — no sign-in window
+  async function codeFlow(retried) {
+    const code = await new Promise((res, rej) => {
+      google.accounts.oauth2.initCodeClient({
+        client_id: CFG.googleClientId, scope: SCOPE, ux_mode: 'popup',
+        callback: r => r && r.code ? res(r.code) : rej(new Error('auth')),
+        error_callback: () => rej(new Error('auth'))
+      }).requestCode();
+    });
+    const { status, j } = await post('/exchange', { code });
+    if (status !== 200 || !j.access_token) throw new Error('auth');
+    if (j.sealed) { ls.set('jg-seal', j.sealed); return keep(j.access_token, j.expires_in); }
+    // Google gave no long-lived permission because an older one exists: clear it and ask once more
+    await new Promise(r => { try { google.accounts.oauth2.revoke(j.access_token, r); } catch (e) { r(); } });
+    if (retried) throw new Error('auth');
+    return codeFlow(true);
+  }
   async function getToken(interactive) {
     if (token && tokenExp > Date.now() + 60000) return token;
     if (!configured()) throw new Error('not-configured');
+    if (AUTH && ls.get('jg-seal')) {
+      let res;
+      try { res = await post('/refresh', { sealed: ls.get('jg-seal') }); } catch (e) { throw new Error('net'); }
+      if (res.status === 200 && res.j.access_token) return keep(res.j.access_token, res.j.expires_in);
+      if (res.status === 401) ls.set('jg-seal', null); else throw new Error('net');
+    }
     // never open Google's sign-in window by itself: that pulls the person out of the app in the middle of writing.
     // Pages stay saved on the device; sync waits until the person taps the sync mark.
     if (!interactive) throw new Error('auth');
     await loadGis();
+    if (AUTH) return codeFlow(false);
     return new Promise((res, rej) => {
       tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: CFG.googleClientId, scope: SCOPE,
-        callback: r => {
-          if (r && r.access_token) {
-            token = r.access_token; tokenExp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
-            try { localStorage.setItem('jg-token', JSON.stringify({ v: token, exp: tokenExp })); localStorage.setItem('jg-on', '1'); } catch (e) {}
-            res(token);
-          } else rej(new Error('auth'));
-        },
+        callback: r => r && r.access_token ? res(keep(r.access_token, r.expires_in)) : rej(new Error('auth')),
         error_callback: () => rej(new Error('auth'))
       });
       tokenClient.requestAccessToken({ prompt: wanted() ? '' : 'consent' }); // after the first time: no consent screen again
     });
   }
   async function api(path, opts = {}, raw) {
-    const t = await getToken(false);
-    const r = await fetch('https://www.googleapis.com/' + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + t } });
-    if (r.status === 401) { token = null; tokenExp = 0; try { localStorage.removeItem('jg-token'); } catch (e) {} throw new Error('auth'); }
+    let r;
+    for (let i = 0; i < 2; i++) {
+      const t = await getToken(false);
+      r = await fetch('https://www.googleapis.com/' + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + t } });
+      if (r.status !== 401) break;
+      token = null; tokenExp = 0; ls.set('jg-token', null); // expired early: renew once (quietly, with the helper server)
+    }
+    if (r.status === 401) throw new Error('auth');
     if (!r.ok) throw new Error('http ' + r.status);
     return raw ? r : r.json();
   }
@@ -204,7 +238,7 @@ const Sync = (() => {
   setInterval(() => { if (!document.hidden) run(false); }, 60000);
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && state === 'auth') run(true); });
   return { soon, run, connect: () => run(true), configured, wanted, show,
-    disconnect() { try { localStorage.removeItem('jg-on'); localStorage.removeItem('jg-token'); } catch (e) {} token = null; tokenExp = 0; show(); },
+    disconnect() { const sealed = ls.get('jg-seal'); if (AUTH && sealed) post('/revoke', { sealed }).catch(() => {}); ls.set('jg-on', null); ls.set('jg-token', null); ls.set('jg-seal', null); token = null; tokenExp = 0; show(); },
     pendingCount };
 })();
 window.JSync = Sync;
