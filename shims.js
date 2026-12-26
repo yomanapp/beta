@@ -103,7 +103,7 @@ const Sync = (() => {
     else if (state === 'auth') { t = '⟲'; title = 'צריך להתחבר שוב ל־Google — לחץ'; err = true; }
     else if (state === 'error') { t = '!'; title = 'הסנכרון נכשל — ננסה שוב'; err = true; }
     else if (n) { t = '…'; title = 'ממתין לסנכרון'; }
-    el.textContent = t; el.title = title; el.className = err ? 'err' : ''; el.style.cursor = state === 'auth' ? 'pointer' : '';
+    el.textContent = t; el.title = title; el.className = err ? 'err' : ''; el.style.cursor = 'pointer';
   }
   function loadGis() {
     return new Promise((res, rej) => {
@@ -112,6 +112,8 @@ const Sync = (() => {
       s.onload = () => res(); s.onerror = () => rej(new Error('gis')); document.head.appendChild(s);
     });
   }
+  // nothing in a sync may wait forever: a stuck step left the mark on '…' and blocked every later sync
+  const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what || 'net')), ms))]);
   const AUTH = String(CFG.authServer || '').replace(/\/+$/, '');
   const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
   function keep(at, exp) {
@@ -120,23 +122,23 @@ const Sync = (() => {
     return token;
   }
   async function post(p, b) {
-    const r = await fetch(AUTH + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    const r = await within(fetch(AUTH + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), 30000);
     return { status: r.status, j: await r.json().catch(() => ({})) };
   }
   // with the helper server: a long-lived permission kept (sealed) on this device, renewed quietly — no sign-in window
   async function codeFlow(retried) {
-    const code = await new Promise((res, rej) => {
+    const code = await within(new Promise((res, rej) => {
       google.accounts.oauth2.initCodeClient({
         client_id: CFG.googleClientId, scope: SCOPE, ux_mode: 'popup',
         callback: r => r && r.code ? res(r.code) : rej(new Error('auth')),
         error_callback: () => rej(new Error('auth'))
       }).requestCode();
-    });
+    }), 180000, 'auth');
     const { status, j } = await post('/exchange', { code });
     if (status !== 200 || !j.access_token) throw new Error('auth');
     if (j.sealed) { ls.set('jg-seal', j.sealed); return keep(j.access_token, j.expires_in); }
     // Google gave no long-lived permission because an older one exists: clear it and ask once more
-    await new Promise(r => { try { google.accounts.oauth2.revoke(j.access_token, r); } catch (e) { r(); } });
+    await within(new Promise(r => { try { google.accounts.oauth2.revoke(j.access_token, r); } catch (e) { r(); } }), 8000).catch(() => {});
     if (retried) throw new Error('auth');
     return codeFlow(true);
   }
@@ -152,22 +154,22 @@ const Sync = (() => {
     // never open Google's sign-in window by itself: that pulls the person out of the app in the middle of writing.
     // Pages stay saved on the device; sync waits until the person taps the sync mark.
     if (!interactive) throw new Error('auth');
-    await loadGis();
+    await within(loadGis(), 30000);
     if (AUTH) return codeFlow(false);
-    return new Promise((res, rej) => {
+    return within(new Promise((res, rej) => {
       tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: CFG.googleClientId, scope: SCOPE,
         callback: r => r && r.access_token ? res(keep(r.access_token, r.expires_in)) : rej(new Error('auth')),
         error_callback: () => rej(new Error('auth'))
       });
       tokenClient.requestAccessToken({ prompt: wanted() ? '' : 'consent' }); // after the first time: no consent screen again
-    });
+    }), 180000, 'auth');
   }
   async function api(path, opts = {}, raw) {
     let r;
     for (let i = 0; i < 2; i++) {
       const t = await getToken(false);
-      r = await fetch('https://www.googleapis.com/' + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + t } });
+      r = await within(fetch('https://www.googleapis.com/' + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + t } }), 60000);
       if (r.status !== 401) break;
       token = null; tokenExp = 0; ls.set('jg-token', null); // expired early: renew once (quietly, with the helper server)
     }
@@ -210,7 +212,7 @@ const Sync = (() => {
         if (loc && !loc.rid) { loc.rid = r.id; if (idb) await idbPut(loc); }
         if (loc && loc.u >= r.u) continue;
         const res = await api(`drive/v3/files/${r.id}?alt=media`, {}, true);
-        const j = await res.json();
+        const j = await within(res.json(), 60000);
         const rec = { path: p, body: j.del ? null : j.body, u: Number(j.u) || r.u, dirty: 0, del: j.del ? 1 : 0, rid: r.id };
         const had = loc && !loc.del;
         mem.set(p, rec); if (idb) await idbPut(rec);
@@ -236,7 +238,7 @@ const Sync = (() => {
   addEventListener('online', () => soon()); addEventListener('offline', () => show());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(); });
   setInterval(() => { if (!document.hidden) run(false); }, 60000);
-  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && state === 'auth') run(true); });
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && !running) run(true); }); // tap the mark = sync now
   return { soon, run, connect: () => run(true), configured, wanted, show,
     disconnect() { const sealed = ls.get('jg-seal'); if (AUTH && sealed) post('/revoke', { sealed }).catch(() => {}); ls.set('jg-on', null); ls.set('jg-token', null); ls.set('jg-seal', null); token = null; tokenExp = 0; show(); },
     pendingCount };
