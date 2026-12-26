@@ -1,5 +1,5 @@
 /* היומן שלי — עובד בלי אינטרנט. כל שינוי בקבצים: להעלות את VERSION. */
-const VERSION = 'j-2026-12-26-b2';
+const VERSION = 'j-2026-12-26-b3';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'shims.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== 'j-fonts').map(k => caches.delete(k)))).then(() => self.clients.claim())); });

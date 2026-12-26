@@ -427,12 +427,18 @@ function addToLex(key){const[from,to]=key.split('→');if(!from||!to)return;cons
 function lexDlg(){
  const L=getLex();
  const rows=L.map((x,i)=>`<div class="lexrow"><div><strong>${esc(x.w)}</strong><small>${x.wrong.length?'בטעות נכתב: '+esc(x.wrong.join(', ')):''}${x.always?' · מוחלף תמיד':' · מתוקן לפי הקשר'}</small></div><button type="button" data-lexdel="${i}" aria-label="מחיקה">✕</button></div>`).join('')||'<p class="note">המילון ריק.</p>';
+ const no=S.learnNo||[];
+ const learned=Object.entries(S.learn||{}).filter(([k])=>!no.includes(k)&&!L.some(x=>x.w===k.split('→')[1]&&x.wrong.includes(k.split('→')[0]))).sort((x,y)=>y[1]-x[1]).slice(0,30);
+ const lrows=learned.map(([k,c])=>{const[f,t]=k.split('→');return `<div class="lexrow"><div><span>${esc(f)} ← <strong>${esc(t)}</strong></span><small>תיקנת ${c===1?'פעם אחת':c+' פעמים'}</small></div><span style="display:flex;gap:4px"><button type="button" data-lexadd="${esc(k)}" aria-label="הוספה למילון">+</button><button type="button" data-lexno="${esc(k)}" aria-label="להתעלם">✕</button></span></div>`}).join('');
  openDlg(`<h3>מילון אישי</h3><p class="note">שמות ומילים שחשוב שייכתבו נכון. "תיקון AI" משתמש בהם תמיד. אם הטעות היא לא מילה אמיתית אפשר גם להחליף אותה אוטומטית בכל הקלטה.</p>${rows}
+ <h4 style="margin:16px 0 4px">מה למדתי מהתיקונים שלך</h4><p class="note">כשאתה מתקן טקסט שהקלטת, היומן משווה לגרסה המקורית ורושם כאן מה החלפת. "תיקון AI" כבר משתמש בזה. <b>+</b> מוסיף למילון, <b>✕</b> מתעלם.</p>${lrows||'<p class="note">עוד אין. זה יתמלא אחרי שתקליט ותתקן.</p>'}
  <label for="lw">המילה הנכונה</label><input type="text" id="lw" name="w" placeholder="למשל: שם של חבר">
  <label for="lx">איך הזיהוי טועה (מופרד בפסיקים)</label><input type="text" id="lx" name="x" placeholder="למשל: שעיה, שהיה">
  <label class="chk"><input type="checkbox" name="al"> להחליף אוטומטית בכל הקלטה (רק אם הטעות היא לא מילה אמיתית)</label>`,
  fd=>{const w=(fd.get('w')||'').trim();if(!w)return;const wr=(fd.get('x')||'').split(/[,،]/).map(v=>v.trim()).filter(Boolean);let x=L.find(y=>y.w===w);if(!x){x={w,wrong:[],always:false};L.push(x)}for(const v of wr)if(!x.wrong.includes(v))x.wrong.push(v);x.always=!!fd.get('al');metaTouch()},null,'הוספה');
- $('#dlgForm').onclick=e=>{const b=e.target.closest('[data-lexdel]');if(b){L.splice(+b.dataset.lexdel,1);metaTouch();lexDlg()}};
+ $('#dlgForm').onclick=e=>{const b=e.target.closest('[data-lexdel]');if(b){L.splice(+b.dataset.lexdel,1);metaTouch();lexDlg();return}
+  const ad=e.target.closest('[data-lexadd]');if(ad){addToLex(ad.dataset.lexadd);lexDlg();return}
+  const nb=e.target.closest('[data-lexno]');if(nb){S.learnNo=[...(S.learnNo||[]),nb.dataset.lexno];metaTouch();lexDlg()}};
 }
 
 /* ---------- learning from my own corrections of dictated text ---------- */
