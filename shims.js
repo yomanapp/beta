@@ -88,7 +88,7 @@ const dbNs = { doc: docRef, collection: colRef, hasLocal: async p => { await rea
 /* ================= Google Drive sync (appDataFolder: hidden, only this app sees it) ================= */
 const Sync = (() => {
   const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-  let token = null, tokenExp = 0, tokenClient = null, timer = null, running = false, again = false, state = 'idle';
+  let token = null, tokenExp = 0, tokenClient = null, timer = null, running = false, again = false, state = 'idle', progress = null; // progress: {done,total} while pages come from Drive
   try { const t = JSON.parse(localStorage.getItem('jg-token') || 'null'); if (t && t.exp > Date.now() + 60000) { token = t.v; tokenExp = t.exp; } } catch (e) {}
   const configured = () => !!CFG.googleClientId;
   const wanted = () => { try { return localStorage.getItem('jg-on') === '1'; } catch (e) { return false; } };
@@ -97,7 +97,7 @@ const Sync = (() => {
     const el = $('#sync'); if (!el) return;
     const n = pendingCount();
     let t = '✓', title = 'הכול שמור במכשיר ומסונכרן', err = false;
-    if (state === 'syncing') { t = '…'; title = 'מסנכרן'; }
+    if (state === 'syncing') { t = progress && progress.total > 20 ? `${progress.done}/${progress.total}` : '…'; title = 'מסנכרן'; }
     else if (!configured() || !wanted()) { t = n ? '●' : '✓'; title = 'שמור במכשיר (סנכרון לא מחובר)'; }
     else if (!navigator.onLine) { t = n ? '☁︎' : '✓'; title = n ? `${n} שינויים יסונכרנו כשיחזור אינטרנט` : 'שמור במכשיר'; }
     else if (state === 'auth') { t = '⟲'; title = 'צריך להתחבר שוב ל־Google — לחץ'; err = true; }
@@ -211,7 +211,7 @@ const Sync = (() => {
       const order = p => /\/vault$/.test(p) ? 0 : /\/meta$/.test(p) ? 1 : 2;
       const todo = [...byPath].filter(([p, r]) => { const loc = mem.get(p); if (loc && !loc.rid) { loc.rid = r.id; if (idb) idbPut(loc); } return !(loc && loc.u >= r.u); })
         .sort((x, y) => order(x[0]) - order(y[0]));
-      let failed = 0;
+      let failed = 0; progress = { done: 0, total: todo.length };
       const one = async ([p, r]) => {
         try {
           const loc = mem.get(p);
@@ -223,6 +223,7 @@ const Sync = (() => {
           if (rec.del) { if (had) notify(p, 'removed', false); }
           else notify(p, had ? 'modified' : 'added', false);
         } catch (e) { if (String(e && e.message).includes('auth')) throw e; failed++; console.warn('pull', p, e); }
+        progress.done++; if (progress.total > 20 && progress.done % 10 === 0) show();
       };
       const head = todo.filter(([p]) => order(p) < 2), rest = todo.filter(([p]) => order(p) === 2);
       for (const t of head) await one(t);
@@ -237,7 +238,7 @@ const Sync = (() => {
       state = String(e && e.message).includes('auth') ? 'auth' : 'error';
       console.warn('sync', e);
     } finally {
-      running = false; show();
+      running = false; progress = null; show();
       if (again) { again = false; soon(); }
       else if (state === 'error') { clearTimeout(timer); timer = setTimeout(() => run(false), 30000); }
     }
@@ -247,7 +248,7 @@ const Sync = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(); });
   setInterval(() => { if (!document.hidden) run(false); }, 60000);
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && !running) run(true); }); // tap the mark = sync now
-  return { soon, run, connect: () => run(true), configured, wanted, show, get state() { return state; },
+  return { soon, run, connect: () => run(true), configured, wanted, show, get state() { return state; }, get progress() { return progress; },
     disconnect() { const sealed = ls.get('jg-seal'); if (AUTH && sealed) post('/revoke', { sealed }).catch(() => {}); ls.set('jg-on', null); ls.set('jg-token', null); ls.set('jg-seal', null); token = null; tokenExp = 0; show(); },
     pendingCount };
 })();

@@ -229,18 +229,23 @@ async function init(){
  base='data/users/'+uid;
  let v=await vaultRef().get();
  if(!v.exists&&window.JSync&&JSync.configured()&&navigator.onLine&&!JSync.wanted()){gateFirst();return}
- if(!v.exists&&window.JSync&&JSync.wanted()&&navigator.onLine){await JSync.run(false);v=await vaultRef().get()}
+ if(!v.exists&&window.JSync&&JSync.wanted()&&navigator.onLine){v=await waitVault(JSync.run(false))}
  if(!v.exists){if(window.JSync&&JSync.configured()&&navigator.onLine){gateFirst()}else{gateSetup()}return}
  vault=v.data();
  const kb=loadKey();
  if(kb){try{K=await importK(ub64(kb));await decObj(vault.chk);startApp();return}catch(e){dropKey();K=null}}
  gateUnlock('pw');
 }
+/* open the journal as soon as its key has arrived from Drive; the pages keep arriving in the background */
+async function waitVault(p,say){let done=false;Promise.resolve(p).finally(()=>done=true);
+ for(;;){const v=await vaultRef().get();if(v.exists)return v;if(done)return vaultRef().get();
+  const pr=window.JSync&&JSync.progress;if(say)say(pr&&pr.total?`מביא את היומן מ־Google Drive… ${pr.done}/${pr.total}`:'מתחבר…');
+  await new Promise(r=>setTimeout(r,700))}}
 function gateFirst(){
  gateMsg(`<p>ברוך הבא ליומן.</p><p class="note">אם כבר יש לך יומן במכשיר אחר, התחבר ל־Google כדי להביא אותו לכאן. אם זה היומן הראשון שלך, אפשר להתחיל ישר — ולחבר סנכרון אחר כך מהתפריט.</p>
  <div class="err" id="gerr"></div><div class="acts"><button class="pri" type="button" id="gg">יש לי יומן — התחברות ל־Google</button><button type="button" id="gn">יומן חדש</button></div>`);
- $('#gg').onclick=async()=>{$('#gg').disabled=true;$('#gg').textContent='מתחבר…';try{await JSync.connect()}catch(e){}
-  const v=await vaultRef().get();if(v.exists){init()}else{$('#gg').disabled=false;$('#gg').textContent='יש לי יומן — התחברות ל־Google';$('#gerr').textContent=!JSync.wanted()?'ההתחברות לא הצליחה. נסה שוב.':JSync.state==='idle'?'לא נמצא יומן בחשבון הזה. אפשר להתחיל יומן חדש.':'לא הצלחתי להביא את היומן מ־Google Drive — כנראה בעיית חיבור. היומן לא נמחק. נסה שוב בעוד רגע.'}};
+ $('#gg').onclick=async()=>{$('#gg').disabled=true;$('#gg').textContent='מתחבר…';
+  const v=await waitVault(JSync.connect().catch(()=>{}),n=>{$('#gg').textContent=n});if(v.exists){init()}else{$('#gg').disabled=false;$('#gg').textContent='יש לי יומן — התחברות ל־Google';$('#gerr').textContent=!JSync.wanted()?'ההתחברות לא הצליחה. נסה שוב.':JSync.state==='idle'?'לא נמצא יומן בחשבון הזה. אפשר להתחיל יומן חדש.':'לא הצלחתי להביא את היומן מ־Google Drive — כנראה בעיית חיבור. היומן לא נמחק. נסה שוב בעוד רגע.'}};
  $('#gn').onclick=()=>gateSetup();
 }
 /* ---------- render ---------- */
