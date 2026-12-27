@@ -206,25 +206,33 @@ const Sync = (() => {
       const remote = await listRemote();
       const byPath = new Map();
       for (const f of remote) { const p = decodeURIComponent(f.name); const u = Number(f.appProperties?.u) || 0; const prev = byPath.get(p); if (!prev || u > prev.u) byPath.set(p, { id: f.id, u, del: f.appProperties?.d === '1' }); }
-      // 1. pull newer remote copies
-      for (const [p, r] of byPath) {
-        const loc = mem.get(p);
-        if (loc && !loc.rid) { loc.rid = r.id; if (idb) await idbPut(loc); }
-        if (loc && loc.u >= r.u) continue;
-        const res = await api(`drive/v3/files/${r.id}?alt=media`, {}, true);
-        const j = await within(res.json(), 60000);
-        const rec = { path: p, body: j.del ? null : j.body, u: Number(j.u) || r.u, dirty: 0, del: j.del ? 1 : 0, rid: r.id };
-        const had = loc && !loc.del;
-        mem.set(p, rec); if (idb) await idbPut(rec);
-        if (rec.del) { if (had) notify(p, 'removed', false); }
-        else notify(p, had ? 'modified' : 'added', false);
-      }
+      // 1. pull newer remote copies — the journal's key and settings first, then pages, a few at a time;
+      //    one file that fails does not stop the rest (it is tried again on the next sync)
+      const order = p => /\/vault$/.test(p) ? 0 : /\/meta$/.test(p) ? 1 : 2;
+      const todo = [...byPath].filter(([p, r]) => { const loc = mem.get(p); if (loc && !loc.rid) { loc.rid = r.id; if (idb) idbPut(loc); } return !(loc && loc.u >= r.u); })
+        .sort((x, y) => order(x[0]) - order(y[0]));
+      let failed = 0;
+      const one = async ([p, r]) => {
+        try {
+          const loc = mem.get(p);
+          const res = await api(`drive/v3/files/${r.id}?alt=media`, {}, true);
+          const j = await within(res.json(), 60000);
+          const rec = { path: p, body: j.del ? null : j.body, u: Number(j.u) || r.u, dirty: 0, del: j.del ? 1 : 0, rid: r.id };
+          const had = loc && !loc.del;
+          mem.set(p, rec); if (idb) await idbPut(rec);
+          if (rec.del) { if (had) notify(p, 'removed', false); }
+          else notify(p, had ? 'modified' : 'added', false);
+        } catch (e) { if (String(e && e.message).includes('auth')) throw e; failed++; console.warn('pull', p, e); }
+      };
+      const head = todo.filter(([p]) => order(p) < 2), rest = todo.filter(([p]) => order(p) === 2);
+      for (const t of head) await one(t);
+      for (let i = 0; i < rest.length; i += 6) await Promise.all(rest.slice(i, i + 6).map(one));
       // 2. push local changes
       for (const rec of [...mem.values()].filter(r => r.dirty)) {
         const r = byPath.get(rec.path); if (r && !rec.rid) rec.rid = r.id;
         rec.rid = await upload(rec); rec.dirty = 0; if (idb) await idbPut(rec);
       }
-      state = 'idle';
+      state = failed ? 'error' : 'idle';
     } catch (e) {
       state = String(e && e.message).includes('auth') ? 'auth' : 'error';
       console.warn('sync', e);
@@ -239,7 +247,7 @@ const Sync = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(); });
   setInterval(() => { if (!document.hidden) run(false); }, 60000);
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && !running) run(true); }); // tap the mark = sync now
-  return { soon, run, connect: () => run(true), configured, wanted, show,
+  return { soon, run, connect: () => run(true), configured, wanted, show, get state() { return state; },
     disconnect() { const sealed = ls.get('jg-seal'); if (AUTH && sealed) post('/revoke', { sealed }).catch(() => {}); ls.set('jg-on', null); ls.set('jg-token', null); ls.set('jg-seal', null); token = null; tokenExp = 0; show(); },
     pendingCount };
 })();

@@ -240,7 +240,7 @@ function gateFirst(){
  gateMsg(`<p>ברוך הבא ליומן.</p><p class="note">אם כבר יש לך יומן במכשיר אחר, התחבר ל־Google כדי להביא אותו לכאן. אם זה היומן הראשון שלך, אפשר להתחיל ישר — ולחבר סנכרון אחר כך מהתפריט.</p>
  <div class="err" id="gerr"></div><div class="acts"><button class="pri" type="button" id="gg">יש לי יומן — התחברות ל־Google</button><button type="button" id="gn">יומן חדש</button></div>`);
  $('#gg').onclick=async()=>{$('#gg').disabled=true;$('#gg').textContent='מתחבר…';try{await JSync.connect()}catch(e){}
-  const v=await vaultRef().get();if(v.exists){init()}else{$('#gg').disabled=false;$('#gg').textContent='יש לי יומן — התחברות ל־Google';$('#gerr').textContent=JSync.wanted()?'לא נמצא יומן בחשבון הזה. אפשר להתחיל יומן חדש.':'ההתחברות לא הצליחה. נסה שוב.'}};
+  const v=await vaultRef().get();if(v.exists){init()}else{$('#gg').disabled=false;$('#gg').textContent='יש לי יומן — התחברות ל־Google';$('#gerr').textContent=!JSync.wanted()?'ההתחברות לא הצליחה. נסה שוב.':JSync.state==='idle'?'לא נמצא יומן בחשבון הזה. אפשר להתחיל יומן חדש.':'לא הצלחתי להביא את היומן מ־Google Drive — כנראה בעיית חיבור. היומן לא נמחק. נסה שוב בעוד רגע.'}};
  $('#gn').onclick=()=>gateSetup();
 }
 /* ---------- render ---------- */
