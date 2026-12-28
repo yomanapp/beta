@@ -298,7 +298,9 @@ function renderLib(){
  ${g.items.map(e=>`<a class="card" href="#${esc(e.id)}"><div class="cmeta">${esc(meta(e))}</div><h3>${esc(titleOf(e))}${e.title?'':'<span class="auto">כותרת אוטומטית</span>'}</h3><p class="snip">${snippet(e)}</p>${e.cats.length?`<div class="tags">${e.cats.map(catById).filter(Boolean).map(c=>`<span><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('')}</div>`:''}</a>`).join('')}</section>`).join(''):`<div class="empty">${!loaded?'טוען את היומן…':none?'היומן ריק עדיין.<br>לחץ על "כתיבה חדשה" כדי להתחיל.':q?'לא נמצא כלום עבור החיפוש הזה':'אין דפים כאן'}</div>`}
  <div class="fab">${dict?`<button class="mic" data-rec aria-label="הקלטה">${ic.mic}</button>`:''}<button data-new>${ic.plus}<span class="lbl">כתיבה חדשה</span></button></div>`;
 }
+let shownId='';
 function renderEntry(e){
+ const keepY=shownId===e.id?window.scrollY:null;shownId=e.id;
  $('#main').className='entry';$('#hback').hidden=false;document.body.classList.add('inentry');
  $('#htools').innerHTML=`<button data-sep aria-label="קו מפריד" title="קו מפריד">${ic.sep}</button><button data-newpage aria-label="עמוד חדש" title="עמוד חדש">${ic.page}</button>${sample?`<button data-ai aria-label="כותרת AI" title="כותרת AI">${ic.ai}</button><button data-fix aria-label="תיקון AI" title="תיקון לשון ודקדוק (AI)">${ic.fix}</button>`:''}${dict?`<button class="hrec" data-rec data-here aria-label="הקלטה" title="הקלטה">${ic.mic}</button>`:''}`;
  const all=sorted().filter(x=>!isEmpty(x)||x===e),i=all.indexOf(e),newer=all[i-1],older=all[i+1],p=perOf(e);
@@ -315,10 +317,11 @@ function renderEntry(e){
  window.__placeBars&&window.__placeBars();
  document.querySelectorAll('.sec').forEach(el=>{const v=e.pages[el.dataset.p][el.dataset.s];el.textContent=v+(v.endsWith('\n')?'\n':'')});
  setPh();
+ if(keepY!=null)window.scrollTo(0,keepY); /* the page stays where it was, no jump */
 }
 function setPh(){const t=$('#ttl');if(t){const s=suggest(text(cur));t.placeholder=s?s+'  (אוטומטית)':'כותרת — או שתיווצר לבד'}}
 function herePage(){const a=document.activeElement;if(a?.classList?.contains('sec'))return +a.dataset.p;let i=0;document.querySelectorAll('.page').forEach((el,k)=>{if(el.getBoundingClientRect().top<innerHeight-120)i=k});return i}
-function focusSec(p,s){const el=document.querySelector(`.sec[data-p="${p}"][data-s="${s}"]`);if(!el)return;el.focus();el.scrollIntoView({block:'center',behavior:'smooth'})}
+function focusSec(p,s){const el=document.querySelector(`.sec[data-p="${p}"][data-s="${s}"]`);if(!el)return;el.focus({preventScroll:true});const r=el.getBoundingClientRect();if(r.top<70||r.top>innerHeight-120)el.scrollIntoView({block:'nearest'})}
 
 function route(){
  if(!K)return;
@@ -411,13 +414,15 @@ function splitAtCaret(){
  const r1=document.createRange();r1.selectNodeContents(el);r1.setEnd(sel.focusNode,sel.focusOffset);
  const r2=document.createRange();r2.selectNodeContents(el);r2.setStart(sel.focusNode,sel.focusOffset);
  let before=r1.toString(),after=r2.toString();
+ const pgS=cur.pages[p];
+ if((!before.trim()&&si>0)||(!after.trim()&&si<pgS.length-1)){toast('כבר יש כאן קו מפריד');return}
  const atLineStart=before===''||before.endsWith('\n'),atLineEnd=after===''||after.startsWith('\n');
  if(atLineStart&&atLineEnd){/* the cursor is on an empty line: the separator takes that line's place, nothing else moves */
   if(before.endsWith('\n'))before=before.slice(0,-1);if(after.startsWith('\n'))after=after.slice(1)}
  else{before=before.replace(/[ \t]+$/,'');after=after.replace(/^[ \t]+/,'')}
  cur.pages[p].splice(si,1,before,after);touch(cur);renderEntry(cur);
  const nx=document.querySelector(`.sec[data-p="${p}"][data-s="${si+1}"]`);
- if(nx){nx.focus();const r=document.createRange();r.selectNodeContents(nx);r.collapse(true);sel.removeAllRanges();sel.addRange(r)}
+ if(nx){nx.focus({preventScroll:true});const r=document.createRange();r.selectNodeContents(nx);r.collapse(true);sel.removeAllRanges();sel.addRange(r)}
 }
 
 /* ---------- personal dictionary: names and words the recognizer gets wrong ---------- */
@@ -634,14 +639,34 @@ function startListen(){
 }
 function openRec(pp){
  if(!dict)return;
+ recAt=caretSpot();
  if(pp!=null)lastP=pp;
  recBuf='';recPart='';recOn=true;recS=0;$('#recT').textContent='0:00';
  startListen();showLive();$('#recOv').hidden=false;keepAwake(true);window.__placeCaretBar&&window.__placeCaretBar();
  clearInterval(recI);recI=setInterval(()=>{if(!listening)return;recS++;$('#recT').textContent=`${Math.floor(recS/60)}:${pad(recS%60)}`},1000);
 }
+/* where the cursor is inside the page: section and position in its text */
+let recAt=null;
+function caretSpot(){const el=document.activeElement,sel=document.getSelection();
+ if(!(cur&&el&&el.classList&&el.classList.contains('sec')&&sel&&sel.rangeCount&&el.contains(sel.focusNode)))return null;
+ const r=document.createRange();r.selectNodeContents(el);r.setEnd(sel.focusNode,sel.focusOffset);
+ return{id:cur.id,p:+el.dataset.p,s:+el.dataset.s,off:r.toString().length}}
+function insertAtSpot(at,parts){const pg=cur.pages[at.p];if(!pg||pg[at.s]==null)return false;
+ const v=pg[at.s],off=Math.min(at.off,v.length);let before=v.slice(0,off),after=v.slice(off);
+ const atLine=!before||before.endsWith('\n');const gapB=before&&!/\s$/.test(before)?' ':'',gapA=after&&!/^\s/.test(after)?(atLine?'\n':' '):'';
+ const ps=[...parts];ps[0]=before+gapB+ps[0];ps[ps.length-1]=ps[ps.length-1]+gapA+after;
+ pg.splice(at.s,1,...ps);touch(cur);renderEntry(cur);
+ /* cursor right after the new text */
+ const si=at.s+ps.length-1,el=document.querySelector(`.sec[data-p="${at.p}"][data-s="${si}"]`);
+ if(el){el.focus({preventScroll:true});const pos=ps[ps.length-1].length-(gapA+after).length;const tn=el.firstChild;
+  if(tn&&tn.nodeType===3){const r=document.createRange();r.setStart(tn,Math.max(0,Math.min(pos,tn.length)));r.collapse(true);const sel=document.getSelection();sel.removeAllRanges();sel.addRange(r)}
+  const b=el.getBoundingClientRect();if(b.bottom<70||b.top>innerHeight-120)el.scrollIntoView({block:'nearest'})}
+ return true}
 function insertParts(parts){
  parts=parts.map(applyLexAlways);
  const tgt0=cur;
+ const at=recAt;recAt=null;
+ if(cur&&at&&at.id===cur.id&&parts.length&&insertAtSpot(at,parts)){const tgt=cur;tgt.dlog=[...(tgt.dlog||[]).slice(-29),{t:parts.join('\n'),at:Date.now()}];touch(tgt);return}
  if(cur){const pg=cur.pages[lastP]||cur.pages[cur.pages.length-1];const p=cur.pages.indexOf(pg);if(pg.length===1&&!pg[0].trim())pg.splice(0,1,...parts);else if(pg.length&&pg[pg.length-1].trim()&&parts.length){pg[pg.length-1]=pg[pg.length-1].replace(/\s*$/,'')+'\n'+parts[0];pg.push(...parts.slice(1))}else pg.push(...parts);touch(cur);renderEntry(cur);focusSec(p,pg.length-1)}
  else newEntry(parts);
  const tgt=tgt0||S.entries[S.entries.length-1];
@@ -734,14 +759,32 @@ document.addEventListener('input',ev=>{
 });
 document.addEventListener('focusin',ev=>{const t=ev.target;if(t.classList?.contains('sec'))lastP=+t.dataset.p;
  if(t.id==='ttl'&&cur&&!t.value){const s=suggest(text(cur));if(s){t.value=s;cur.title=s;touch(cur);setTimeout(()=>{try{t.setSelectionRange(s.length,s.length)}catch(e){}},0)}}});
+function delAcross(t,dir,ev){
+ if(!cur||!t.classList?.contains('sec'))return;
+ if(t.textContent){
+  const sel=document.getSelection();
+  if(sel&&sel.isCollapsed&&sel.rangeCount){const r=document.createRange();r.selectNodeContents(t);r.setEnd(sel.focusNode,sel.focusOffset);const off=r.toString().length,len=t.textContent.replace(/\n$/,'').length;
+   const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
+   const join=(a)=>{/* join part a with part a+1: the separator between them goes away */
+    const A=pg[a].replace(/\s+$/,''),B=pg[a+1].replace(/^\s+/,'');const glue=A&&B?'\n':'';pg.splice(a,2,A+glue+B);touch(cur);renderEntry(cur);
+    const el=document.querySelector(`.sec[data-p="${p}"][data-s="${a}"]`);if(el){el.focus({preventScroll:true});const tn=el.firstChild;if(tn&&tn.nodeType===3){const rr=document.createRange();rr.setStart(tn,Math.min(A.length,tn.length));rr.collapse(true);sel.removeAllRanges();sel.addRange(rr)}}};
+   if(dir==='back'&&off===0&&s>0){ev.preventDefault();join(s-1);return}
+   if(dir==='fwd'&&off>=len&&s<pg.length-1){ev.preventDefault();join(s);return}
+  }
+ }
+ if(dir==='back'&&!t.textContent){
+  const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
+  if(pg.length>1){ev.preventDefault();pg.splice(s,1);touch(cur);renderEntry(cur);const el=document.querySelector(`.sec[data-p="${p}"][data-s="${Math.max(0,s-1)}"]`);if(el){el.focus({preventScroll:true});document.getSelection().selectAllChildren(el);document.getSelection().collapseToEnd()}}
+  else if(cur.pages.length>1){ev.preventDefault();cur.pages.splice(p,1);touch(cur);renderEntry(cur);const pp=Math.max(0,p-1);focusSec(pp,cur.pages[pp].length-1)}
+ }
+}
+/* phone keyboards often send no Backspace key, only this */
+document.addEventListener('beforeinput',ev=>{const t=ev.target;if(!t.classList?.contains('sec'))return;
+ if(ev.inputType==='deleteContentBackward')delAcross(t,'back',ev);else if(ev.inputType==='deleteContentForward')delAcross(t,'fwd',ev)});
 document.addEventListener('keydown',ev=>{
  const t=ev.target;
  if(ev.key==='Escape'){closeDlg();document.body.classList.remove('open')}
- if(t.classList?.contains('sec')&&ev.key==='Backspace'&&!t.textContent&&cur){
-  const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
-  if(pg.length>1){ev.preventDefault();pg.splice(s,1);touch(cur);renderEntry(cur);const el=document.querySelector(`.sec[data-p="${p}"][data-s="${Math.max(0,s-1)}"]`);if(el){el.focus();document.getSelection().selectAllChildren(el);document.getSelection().collapseToEnd()}}
-  else if(cur.pages.length>1){ev.preventDefault();cur.pages.splice(p,1);touch(cur);renderEntry(cur);const pp=Math.max(0,p-1);focusSec(pp,cur.pages[pp].length-1)}
- }
+ if(t.classList?.contains('sec')&&(ev.key==='Backspace'||ev.key==='Delete'))delAcross(t,ev.key==='Backspace'?'back':'fwd',ev);
 });
 
 /* ---------- while typing: header stays on top, and the line being written is kept in the upper part of the screen,
