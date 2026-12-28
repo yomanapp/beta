@@ -23,7 +23,7 @@ const DEF_CATS=[ /* what a new journal starts with; everyone can rename, recolor
 const CHANNEL=(window.JCONFIG||{}).channel||'stable';
 const PERSONAL=!!(window.JCONFIG||{}).personal; /* features only for Yaron's own version */
 if(CHANNEL==='beta'){document.title+=' · בטא';document.addEventListener('DOMContentLoaded',()=>{});const h=document.querySelector('.top h1');if(h)h.insertAdjacentHTML('beforeend','<span class="beta">בטא</span>')}
-let S={books:[],periods:[],cats:[],places:[],lastPlace:'מקווה ישראל',u:0,entries:[]};
+let S={books:[],periods:[],cats:[],places:[],lastPlace:'',u:0,entries:[]};
 let mcpNs=null,db=null,user=null,dict=null,sample=null,uid=null,K=null,vault=null,base='';
 let fB='',fP='',fC='',q='',cur=null,lastP=0,loaded=false;
 const openP=new Set(),openB=new Set();
@@ -308,7 +308,7 @@ function renderLib(){
  <div class="chips">${S.cats.filter(c=>viewCats.has(c.id)||fC===c.id).map(c=>`<button class="chip ${fC===c.id?'on':''}" data-fc="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div>
  ${fname?`<div class="filt">מסונן: <strong>${esc(fname)}</strong><button data-all>הצג הכול</button></div>`:''}
  ${groups.length?groups.map(g=>`<section class="grp"><div class="ghead"><h2>${g.p?esc(g.p.name):'ללא תקופה'}</h2><span>${g.p?`${sd(g.p.from)} – ${g.p.to?sd(g.p.to):'היום'} · `:''}${g.items.length} דפים</span></div>
- ${g.items.map(e=>`<a class="card" href="#${esc(e.id)}"><div class="cmeta">${esc(meta(e))}</div><h3>${esc(titleOf(e))}${e.title?'':'<span class="auto">כותרת אוטומטית</span>'}</h3><p class="snip">${snippet(e)}</p>${e.cats.length?`<div class="tags">${e.cats.map(catById).filter(Boolean).map(c=>`<span><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('')}</div>`:''}</a>`).join('')}</section>`).join(''):`<div class="empty">${!loaded?'טוען את היומן…':none?'היומן ריק עדיין.<br>לחץ על "כתיבה חדשה" כדי להתחיל.':q?'לא נמצא כלום עבור החיפוש הזה':'אין דפים כאן'}</div>`}
+ ${g.items.map(e=>`<a class="card" href="#${esc(e.id)}"><div class="cmeta">${esc(meta(e))}</div><h3>${esc(titleOf(e))}${e.title?'':'<span class="auto">כותרת אוטומטית</span>'}</h3><p class="snip">${snippet(e)}</p>${e.cats.length?`<div class="tags">${e.cats.map(catById).filter(Boolean).map(c=>`<span><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('')}</div>`:''}</a>`).join('')}</section>`).join(''):`<div class="empty">${!loaded?'טוען את היומן…':none?'היומן ריק עדיין.<br>לחץ על <b>+</b> למטה כדי לכתוב,<br>או על המיקרופון כדי לדבר.':q?'לא נמצא כלום עבור החיפוש הזה':'אין דפים כאן'}</div>`}
  <div class="fab">${dict?`<button class="mic" data-rec aria-label="הקלטה">${ic.mic}</button>`:''}<button data-new>${ic.plus}<span class="lbl">כתיבה חדשה</span></button></div>`;
 }
 let shownId='';
