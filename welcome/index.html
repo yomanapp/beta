@@ -96,7 +96,9 @@
 
  <div class="center"><a class="go" href="/">פתיחת היומן</a></div>
 </main>
-<footer>היומן שלי · yoman.app · בשלב בדיקה — כל הערה תעזור, ספרו מה עבד ומה לא.<br><a href="/privacy.html">פרטיות</a></footer>
+<footer><b>משהו לא עובד? רעיון?</b> כל הערה תעזור — ספרו מה עבד ומה לא.<br>
+ <a href="mailto:yaronsiev@gmail.com?subject=%D7%94%D7%99%D7%95%D7%9E%D7%9F%20%D7%A9%D7%9C%D7%99%20-%20%D7%94%D7%A2%D7%A8%D7%94">✉️ yaronsiev@gmail.com</a><span id="wa"></span><br>
+ <span style="font-size:14px">היומן שלי · yoman.app · <a href="/privacy.html">פרטיות</a></span></footer>
 <script>
  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.how').forEach(h=>h.hidden=h.id!==b.dataset.t)});
  if(/iPhone|iPad/.test(navigator.userAgent))document.querySelector('[data-t=ios]').click();else if(!/Android/.test(navigator.userAgent))document.querySelector('[data-t=pc]').click();
