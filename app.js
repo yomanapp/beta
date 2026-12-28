@@ -541,14 +541,24 @@ async function aiFix(btn){
  if(cur!==e)return;
  if(!edits.length){ /* show what actually came back, so a failure can be seen and fixed */
   openDlg(`<h3>לא נמצאו תיקונים</h3><p class="note">${lost?`ה־AI הציע ${lost} תיקונים, אבל לא מצאתי אותם בטקסט.`:'ה־AI לא הציע תיקונים.'} אם יש בדף טעויות, צלם את המסך הזה ושלח — כך אפשר לראות מה קרה.</p><p class="note">גרסה: ${esc((window.YOMAN_VERSION||'')+' · '+(typeof CHANNEL!=='undefined'?CHANNEL:''))} · ${parts.length} חלקים · ${secs.join('').length} תווים</p><pre style="white-space:pre-wrap;direction:rtl;font-size:12px;max-height:40vh;overflow:auto;background:#0001;padding:8px;border-radius:8px">${esc(raw.join('\n---\n'))}</pre>`,()=>{},null,'סגירה');return}
- const show=(x,i)=>{const a=x.from,b=x.to;let s0=0;while(s0<a.length&&a[s0]===b[s0])s0++;let e0=0;while(e0<a.length-s0&&e0<b.length-s0&&a[a.length-1-e0]===b[b.length-1-e0])e0++;
-  return `<label class="fixrow"><input type="checkbox" name="f${i}" checked><span>${esc(a.slice(0,s0))}<del>${esc(a.slice(s0,a.length-e0))}</del><ins>${esc(b.slice(s0,b.length-e0))}</ins>${esc(a.slice(a.length-e0))}<small>${esc(x.why||'')}</small></span></label>`};
- openDlg(`<h3>תיקונים מוצעים (${edits.length})</h3><p class="note">${scope}. מה שמסומן יתוקן. מה שתבטל — היומן יזכור ולא יציע שוב. מה שתאשר — היומן ילמד.</p><div class="fixlist">${edits.map(show).join('')}</div>`,
+ /* each fix: the changed words can be edited by hand before applying — the person's own word wins and is learned */
+ const cut=edits.map(x=>{const a=x.from,b=x.to;let s0=0;while(s0<a.length&&a[s0]===b[s0])s0++;let e0=0;while(e0<a.length-s0&&e0<b.length-s0&&a[a.length-1-e0]===b[b.length-1-e0])e0++;
+  /* widen to whole words so the field holds full words */
+  while(s0>0&&!/\s/.test(a[s0-1]))s0--;while(e0>0&&!/\s/.test(a[a.length-e0]))e0--;
+  return{pre:a.slice(0,s0),old:a.slice(s0,a.length-e0),neu:b.slice(s0,b.length-e0),post:a.slice(a.length-e0)}});
+ const show=(x,i)=>{const c=cut[i];
+  return `<div class="fixrow"><label class="fixhead"><input type="checkbox" name="f${i}" checked><span>${esc(c.pre)}<del>${esc(c.old)}</del>${esc(c.post)}<small>${esc(x.why||'')}</small></span></label>
+  <div class="fixto"><span>←</span><input type="text" name="t${i}" value="${esc(c.neu)}" aria-label="המילה הנכונה" dir="rtl"></div></div>`};
+ openDlg(`<h3>תיקונים מוצעים (${edits.length})</h3><p class="note">${scope}. מה שמסומן יתוקן. אפשר לשנות את התיקון בשדה שליד כל שורה — היומן ילמד את המילה שלך. מה שתבטל — היומן יזכור ולא יציע שוב.</p><div class="fixlist">${edits.map(show).join('')}</div>`,
  fd=>{const before=JSON.stringify(e.pages);let n=0;S.learn=S.learn||{};S.aiNo=S.aiNo||[];
-  edits.forEach((x,i)=>{const[a,b]=changedPart(x.from,x.to);const key=a&&b&&a.length<40&&b.length<40?a+'→'+b:'';
-   if(!fd.get('f'+i)){if(key&&!S.aiNo.includes(key))S.aiNo.push(key);return}
-   for(const pg of e.pages){const k=pg.findIndex(s=>looseFind(s,x.from));if(k>=0){const f=looseFind(pg[k],x.from);pg[k]=pg[k].slice(0,f.i)+x.to+pg[k].slice(f.i+f.len);n++;break}}
-   if(key)S.learn[key]=(S.learn[key]||0)+1});
+  edits.forEach((x,i)=>{const c=cut[i];const mine=String(fd.get('t'+i)??c.neu).trim();const own=mine!==c.neu.trim();
+   const aiKey=c.old&&c.neu&&c.old.length<40&&c.neu.length<40?c.old.trim()+'→'+c.neu.trim():'';
+   if(!fd.get('f'+i)){if(aiKey&&!S.aiNo.includes(aiKey))S.aiNo.push(aiKey);return}
+   const to=c.pre+mine+c.post;
+   for(const pg of e.pages){const k=pg.findIndex(s=>looseFind(s,x.from));if(k>=0){const f=looseFind(pg[k],x.from);pg[k]=pg[k].slice(0,f.i)+to+pg[k].slice(f.i+f.len);n++;break}}
+   if(own){if(aiKey&&!S.aiNo.includes(aiKey))S.aiNo.push(aiKey);
+    const k2=c.old.trim()&&mine&&c.old.length<40&&mine.length<40?c.old.trim()+'→'+mine:'';if(k2)S.learn[k2]=(S.learn[k2]||0)+2}
+   else if(aiKey)S.learn[aiKey]=(S.learn[aiKey]||0)+1});
   S.aiNo=S.aiNo.slice(-200);metaTouch();
   if(n){touch(e);e._undo=before;toastUndo(`תוקנו ${n} מקומות`,()=>{e.pages=JSON.parse(e._undo);touch(e);if(cur===e)renderEntry(e)})}},null,'תיקון');
 }
