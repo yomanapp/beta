@@ -95,7 +95,7 @@ const entryBody=e=>({date:e.date,place:e.place,title:e.title,cats:e.cats,pages:e
 function touch(e){e.u=Date.now();dirty.add(e.id);clearTimeout(dT);dT=setTimeout(flush,700)}
 function flush(){for(const id of[...dirty]){const e=S.entries.find(x=>x.id===id);if(!e||isEmpty(e))continue;dirty.delete(id);writeDoc('e:'+id,entriesCol().doc(id),async()=>({u:e.u,...(await encObj(entryBody(e)))}))}}
 function delEntry(e){S.entries=S.entries.filter(x=>x!==e);dirty.delete(e.id);writeDoc('e:'+e.id,entriesCol().doc(e.id),async()=>null)}
-function metaTouch(){S.u=Date.now();clearTimeout(mT);mT=setTimeout(()=>writeDoc('meta',metaRef(),async()=>({u:S.u,...(await encObj({books:bks(),periods:S.periods,cats:S.cats,places:S.places,lastPlace:S.lastPlace,skipped:S.skipped||[],lex:S.lex||null,learn:S.learn||{},learnNo:S.learnNo||[]}))})),600)}
+function metaTouch(){S.u=Date.now();clearTimeout(mT);mT=setTimeout(()=>writeDoc('meta',metaRef(),async()=>({u:S.u,...(await encObj({books:bks(),periods:S.periods,cats:S.cats,places:S.places,lastPlace:S.lastPlace,skipped:S.skipped||[],lex:S.lex||null,learn:S.learn||{},learnNo:S.learnNo||[],aiNo:S.aiNo||[]}))})),600)}
 window.addEventListener('pagehide',()=>{clearTimeout(dT);flush()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(dT);flush()}});
 
@@ -474,60 +474,80 @@ function learnTip(){
  return `<div class="imp"><div>שמתי לב שתיקנת <strong>"${esc(from)}"</strong> ל־<strong>"${esc(to)}"</strong> ${k[1]} פעמים. להוסיף למילון האישי?</div><span style="display:flex;gap:6px"><button data-learnyes="${esc(k[0])}">הוספה</button><button data-learnno="${esc(k[0])}" style="background:none;color:inherit;border:1px solid var(--line)">לא</button></span></div>`;
 }
 
-/* ---------- AI proofreading: smallest possible fixes, shown for approval ---------- */
-async function aiFix(btn){
- const e=cur;let secs=e.pages.flat();let scope='הדף';
- if(secs.join('\n').length>14000){secs=e.pages[lastP]||e.pages[0];scope='העמוד הנוכחי'}
- const t=secs.join('\n\n').trim();if(!t){toast('אין עדיין טקסט לתקן');return}
+/* ---------- AI proofreading: reads every sentence, fixes what a careful reader would, shown for approval ---------- */
+/* find the AI's quote in the text even if spaces, quote marks or dashes differ slightly */
+function looseFind(hay,needle){
+ const i=hay.indexOf(needle);if(i>=0)return{i,len:needle.length};
+ const pat=needle.trim().split(/\s+/).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/["״“”]/g,'["״“”]').replace(/['׳‘’]/g,"['׳‘’]").replace(/[-–—־]/g,'[-–—־]')).join('\\s+');
+ try{const m=new RegExp(pat).exec(hay);if(m)return{i:m.index,len:m[0].length}}catch(e){}
+ return null;
+}
+/* the words that changed between two short quotes, for learning ("שעיה" → "שיה") */
+function changedPart(a,b){const A=a.split(/\s+/),B=b.split(/\s+/);let s0=0;while(s0<A.length&&s0<B.length&&A[s0]===B[s0])s0++;let e0=0;while(e0<A.length-s0&&e0<B.length-s0&&A[A.length-1-e0]===B[B.length-1-e0])e0++;
+ return[A.slice(s0,A.length-e0).join(' '),B.slice(s0,B.length-e0).join(' ')]}
+function aiPrompt(t){
  const lex=getLex().map(x=>`- "${x.w}"${x.wrong.length?` (הזיהוי הקולי כותב לפעמים בטעות: ${x.wrong.join(', ')})`:''}`).join('\n');
- const learned=Object.entries(S.learn||{}).filter(([k,c])=>c>=1).slice(0,40).map(([k])=>'- '+k.replace('→',' ← תוקן ל: ')).join('\n');
- const prompt=`אתה מגיה עדין ומדויק של יומן אישי בעברית. הטקסט נכתב בחלקו בהכתבה קולית, ולכן יש בו טעויות זיהוי.
-המטרה: לתקן רק טעויות ברורות, בהיצמדות מלאה לטקסט המקורי ולמה שהכותב התכוון. לא לשפר סגנון, לא לנסח מחדש, לא לשנות סלנג או אופן דיבור.
+ const learned=Object.entries(S.learn||{}).sort((x,y)=>y[1]-x[1]).slice(0,60).map(([k])=>'- '+k.replace('→',' ← ')).join('\n');
+ const no=(S.aiNo||[]).slice(-40).map(k=>'- '+k.replace('→',' ← ')).join('\n');
+ return `אתה עורך לשוני קפדני ועדין של יומן אישי בעברית. רוב הטקסט הוקלט בהכתבה קולית, ולכן יש בו טעויות זיהוי: מילים שנשמעות דומה אבל לא מתאימות, מילים שהתחברו או התפצלו, ופיסוק חסר.
 
-מה לתקן:
-1. מילה שזוהתה לא נכון ונשמעת דומה למילה שמתאימה להקשר (למשל "בעל חשבוני" ← "בא על חשבוני").
-2. זמן דקדוקי שגוי (למשל "אני רוצה להציע לה לבוא אבל אני חושב שזה לא התאים לה" ← "יתאים").
-3. אות חיבור תלושה (למשל "ו" לבד) — לחבר למילה שאחריה.
-4. מילים של סימני פיסוק שנכתבו כמילה במקום הסימן ("פסיק", "נקודה", "נקודתיים", "סימן שאלה", "שורה חדשה") — להחליף בסימן עצמו.
-5. נקודה חסרה בסוף משפט, או סימן פיסוק במקום לא נכון.
-6. שמות ומילים מהמילון האישי שנכתבו בטעות.
+איך לעבוד: קרא כל משפט מתחילתו ועד סופו, ושאל: האם זה משפט תקין והגיוני בעברית? האם כל מילה במקומה? אם משהו לא הגיוני — חשוב מה הכותב אמר בקול, ותקן לזה.
 
-חוקים:
-- כל תיקון משנה לכל היותר מילה אחת או סימן פיסוק אחד.
-- "from" חייב להופיע בטקסט בדיוק, אות באות, ולכלול כמה מילים סביב הטעות (3–7 מילים) כדי שיהיה ייחודי.
-- "to" זהה ל־"from" חוץ מהתיקון עצמו.
-- אם משהו תקין או שאינך בטוח — אל תתקן.
-- "why" — הסבר קצר מאוד בעברית.
+מה לתקן (חובה לתקן כל מקרה כזה):
+1. מילה או צירוף שלא הגיוניים במשפט ונשמעים דומה למה שהתכוון — גם אם התיקון משנה שתיים־שלוש מילים. דוגמאות: "אם משהו בעיה רוצה לנסות" ← "אם משהו בה היה רוצה לנסות"; "בעל חשבוני" ← "בא על חשבוני"; "שעיה" ← "שיה" (שם).
+2. מילים שהתחברו או התפצלו בטעות.
+3. זמן או התאמה דקדוקית שגויים ("אני חושב שזה לא התאים לה" כשמדובר בעתיד ← "יתאים").
+4. פיסוק: נקודה בסוף משפט, פסיק בין משפטים שהתחברו, סימן שאלה בשאלה. מילים כמו "פסיק", "נקודה", "סימן שאלה", "שורה חדשה" שנכתבו כמילה — להחליף בסימן.
+5. אות סופית שנכתבה כרגילה ("יוסיפ" ← "יוסיף"), אות חיבור תלושה ("ו" לבד).
+6. שמות ומילים מהמילון האישי שנכתבו לא נכון.
 
-המילון האישי:
+מה לא לעשות: לא לשפר סגנון, לא לנסח מחדש משפט שהוא הגיוני, לא להחליף סלנג או דיבור יומיומי, לא לקצר.
+
+חוקים לתשובה:
+- "from" — ציטוט מדויק מהטקסט, אות באות, כולל 2–5 מילים סביב הטעות כדי שיהיה ייחודי.
+- "to" — אותו ציטוט אחרי התיקון.
+- "why" — כמה מילים בעברית.
+- עדיף להציע תיקון שהכותב ידחה, מאשר לפספס טעות ברורה. אבל אל תמציא טעויות.
+
+המילון האישי של הכותב:
 ${lex||'- (ריק)'}
-
-טעויות זיהוי נפוצות שכבר תוקנו (דוגמאות לסוג הטעויות):
-${COMMON_FIXES.map(([a,b])=>`- "${a}" ← "${b}"`).join('\n')}
-- אות סופית שנכתבה כרגילה בסוף מילה ("יוסיפ" ← "יוסיף")
-${learned?`\nתיקונים שהכותב עשה בעבר לטקסט מוכתב:\n${learned}\n`:''}
-החזר JSON בלבד, בלי שום טקסט נוסף, בצורה:
+${learned?`\nתיקונים שהכותב עשה בעבר (ככה הוא מתקן — למד מזה את הסגנון שלו):\n${learned}\n`:''}${no?`\nתיקונים שהכותב דחה בעבר — אל תציע אותם שוב:\n${no}\n`:''}
+החזר JSON בלבד, בלי שום טקסט נוסף:
 {"edits":[{"from":"...","to":"...","why":"..."}]}
 
 הטקסט:
 <<<
 ${t}
 >>>`;
+}
+async function aiFix(btn){
+ const e=cur;let secs=e.pages.flat().filter(x=>x.trim());let scope='הדף';
+ if(secs.join('\n').length>24000){secs=(e.pages[lastP]||e.pages[0]).filter(x=>x.trim());scope='העמוד הנוכחי'}
+ if(!secs.join('').trim()){toast('אין עדיין טקסט לתקן');return}
+ /* long pages go in parts, so nothing is skimmed */
+ const parts=[];let buf=[];for(const x of secs){if(buf.length&&(buf.join('\n\n')+x).length>6000){parts.push(buf.join('\n\n'));buf=[]}buf.push(x)}if(buf.length)parts.push(buf.join('\n\n'));
  const lbl=btn.innerHTML;btn.disabled=true;btn.innerHTML='…';
- toast('בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
- let edits=[];
- try{const r=await sample(prompt,{modelTier:'default',cache:false,maxTokens:4000});
-  const m=(r.text||'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{edits:[]};
-  edits=(j.edits||[]).filter(x=>x&&typeof x.from==='string'&&typeof x.to==='string'&&x.from!==x.to&&t.includes(x.from));
+ toast(parts.length>1?`בודק את הטקסט ב־${parts.length} חלקים… זה יכול לקחת כמה דקות`:'בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
+ let edits=[],lost=0;
+ try{for(const t of parts){
+   const r=await sample(aiPrompt(t),{modelTier:'default',cache:false,maxTokens:4000});
+   const m=(r.text||'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{edits:[]};
+   for(const x of (j.edits||[])){if(!x||typeof x.from!=='string'||typeof x.to!=='string'||x.from===x.to)continue;
+    if(secs.some(sct=>looseFind(sct,x.from)))edits.push(x);else lost++}
+  }
  }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='timeout'?'ה־AI לא ענה בזמן. נסה שוב.':err?.code==='offline'?'אין אינטרנט כרגע':'התיקון לא הצליח'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:'')+'. נסה שוב.');btn.disabled=false;btn.innerHTML=lbl;return}
  btn.disabled=false;btn.innerHTML=lbl;
  if(cur!==e)return;
- if(!edits.length){toast('לא נמצאו טעויות לתקן');return}
+ if(!edits.length){toast(lost?`ה־AI הציע ${lost} תיקונים, אבל לא הצלחתי למצוא אותם בטקסט. נסה שוב.`:'לא נמצאו טעויות לתקן');return}
  const show=(x,i)=>{const a=x.from,b=x.to;let s0=0;while(s0<a.length&&a[s0]===b[s0])s0++;let e0=0;while(e0<a.length-s0&&e0<b.length-s0&&a[a.length-1-e0]===b[b.length-1-e0])e0++;
   return `<label class="fixrow"><input type="checkbox" name="f${i}" checked><span>${esc(a.slice(0,s0))}<del>${esc(a.slice(s0,a.length-e0))}</del><ins>${esc(b.slice(s0,b.length-e0))}</ins>${esc(a.slice(a.length-e0))}<small>${esc(x.why||'')}</small></span></label>`};
- openDlg(`<h3>תיקונים מוצעים (${edits.length})</h3><p class="note">${scope}. מה שמסומן יתוקן. אפשר לבטל סימון למה שלא מתאים.</p><div class="fixlist">${edits.map(show).join('')}</div>`,
- fd=>{const before=JSON.stringify(e.pages);let n=0;
-  edits.forEach((x,i)=>{if(!fd.get('f'+i))return;for(const pg of e.pages){const k=pg.findIndex(s=>s.includes(x.from));if(k>=0){pg[k]=pg[k].replace(x.from,x.to);n++;break}}});
+ openDlg(`<h3>תיקונים מוצעים (${edits.length})</h3><p class="note">${scope}. מה שמסומן יתוקן. מה שתבטל — היומן יזכור ולא יציע שוב. מה שתאשר — היומן ילמד.</p><div class="fixlist">${edits.map(show).join('')}</div>`,
+ fd=>{const before=JSON.stringify(e.pages);let n=0;S.learn=S.learn||{};S.aiNo=S.aiNo||[];
+  edits.forEach((x,i)=>{const[a,b]=changedPart(x.from,x.to);const key=a&&b&&a.length<40&&b.length<40?a+'→'+b:'';
+   if(!fd.get('f'+i)){if(key&&!S.aiNo.includes(key))S.aiNo.push(key);return}
+   for(const pg of e.pages){const k=pg.findIndex(s=>looseFind(s,x.from));if(k>=0){const f=looseFind(pg[k],x.from);pg[k]=pg[k].slice(0,f.i)+x.to+pg[k].slice(f.i+f.len);n++;break}}
+   if(key)S.learn[key]=(S.learn[key]||0)+1});
+  S.aiNo=S.aiNo.slice(-200);metaTouch();
   if(n){touch(e);e._undo=before;toastUndo(`תוקנו ${n} מקומות`,()=>{e.pages=JSON.parse(e._undo);touch(e);if(cur===e)renderEntry(e)})}},null,'תיקון');
 }
 function toastUndo(msg,fn){const t=$('#toast');t.innerHTML='';const s=document.createElement('span');s.textContent=msg+' ';const b=document.createElement('button');b.textContent='ביטול';b.style.cssText='color:#f3e8d6;text-decoration:underline;margin-inline-start:8px;min-height:32px';b.onclick=()=>{fn();t.hidden=true};t.append(s,b);t.hidden=false;clearTimeout(t._t);t._t=setTimeout(()=>t.hidden=true,8000)}
