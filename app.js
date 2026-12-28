@@ -530,8 +530,8 @@ async function aiFix(btn){
  toast(parts.length>1?`בודק את הטקסט ב־${parts.length} חלקים… זה יכול לקחת כמה דקות`:'בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
  let edits=[],lost=0,raw=[];
  try{for(const t of parts){
-   const r=await sample(aiPrompt(t),{modelTier:'default',cache:false,maxTokens:4000});
-   raw.push(String(r.text||'').slice(0,600));
+   const r=await sample(aiPrompt(t),{modelTier:'default',cache:false,maxTokens:16000});
+   raw.push(String(r.text||'').slice(0,600)||`[תשובה ריקה · stop: ${r.stop||'?'} · ${r.kinds||'אין בלוקים'}]`);
    const m=(r.text||'').match(/\{[\s\S]*\}/);let j={edits:[]};try{if(m)j=JSON.parse(m[0])}catch(pe){raw.push('[JSON לא תקין]')}
    for(const x of (j.edits||[])){if(!x||typeof x.from!=='string'||typeof x.to!=='string'||x.from===x.to)continue;
     if(secs.some(sct=>looseFind(sct,x.from)))edits.push(x);else lost++}

@@ -292,7 +292,8 @@ const sampleNs = aiKey() ? Object.assign(async (prompt, opts = {}) => {
     console.warn('AI error', r.status, msg);
     throw { code: r.status === 429 ? 'rate_limited' : (r.status === 401 || r.status === 403) ? 'not_granted' : 'error', status: r.status, msg }; }
   const j = await r.json();
-  return { text: (j.content || []).map(c => c.text || '').join(''), truncated: false };
+  const blocks = j.content || [];
+  return { text: blocks.filter(c => c.type === 'text').map(c => c.text || '').join(''), truncated: j.stop_reason === 'max_tokens', stop: j.stop_reason || '', kinds: blocks.map(c => c.type).join(',') };
 }, {}) : null;
 
 /* ================= the same door the journal code knocks on ================= */
