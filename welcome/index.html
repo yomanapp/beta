@@ -26,6 +26,8 @@
  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
  .card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
  .card b{display:block;font-size:19px;margin-bottom:4px}
+ .stack{display:flex;flex-direction:column;gap:14px}
+ .stack .card{flex:1;padding:14px 18px}
  .card p{margin:0;color:var(--mute);font-size:16px;line-height:1.6}
  .priv{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:8px 24px}
  .priv li{margin:10px 0}
@@ -59,9 +61,11 @@
   <div class="card"><b>✨ תיקון וכותרת בלחיצה</b><p>ה־AI מציע תיקונים לטעויות של ההקלטה ומציע כותרת. אתה מאשר, מתקן או מבטל — והיומן לומד את הדרך שבה אתה כותב.</p></div>
   <div class="card"><b>📚 ספרים ותקופות</b><p>מסדרים את היומן כמו מחברות: ספר לכל פרק בחיים, ותקופות בתוכו.</p></div>
   <div class="card"><b>🏷️ קטגוריות</b><p>לכל דף אפשר לתת קטגוריה אחת או יותר, כמו "תובנות לעצמי" או "הכרת תודה", ואחר כך לקרוא את כל הדפים של קטגוריה במקום אחד. אפשר להוסיף קטגוריות משלך, לבחור להן צבע, ולהסתיר קטגוריה מהרשימה הראשית, כך שהדפים שלה יופיעו רק כשנכנסים אליה.</p></div>
-  <div class="card"><b>📴 עובד גם בלי אינטרנט</b><p>כותבים בכל מקום — בטיסה, בטבע, בחו"ל. כשחוזר החיבור, הכול מסתנכרן לבד.</p></div>
-  <div class="card"><b>📱💻 בטלפון ובמחשב</b><p>אותו יומן בכל המכשירים, דרך ה־Google Drive שלך.</p></div>
   <div class="card"><b>📍 תאריך, שעה ומקום — לבד</b><p>לא צריך למלא כלום: כל דף נשמר אוטומטית עם התאריך והשעה. אם מאשרים ליומן גישה למיקום, הוא רושם לבד גם את שם המקום שבו כתבת. כך תמיד תדע מתי ואיפה כתבת. אפשר לשנות כל פרט ביד.</p></div>
+  <div class="stack">
+    <div class="card sm"><b>📴 עובד גם בלי אינטרנט</b><p>כותבים בכל מקום — בטיסה, בטבע, בחו"ל. כשחוזר החיבור, הכול מסתנכרן לבד.</p></div>
+    <div class="card sm"><b>📱💻 בטלפון ובמחשב</b><p>אותו יומן בכל המכשירים, דרך ה־Google Drive שלך.</p></div>
+  </div>
  </div>
 
  <h2>פרטיות — הכי חשוב</h2>
