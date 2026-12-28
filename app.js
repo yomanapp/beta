@@ -528,17 +528,19 @@ async function aiFix(btn){
  const parts=[];let buf=[];for(const x of secs){if(buf.length&&(buf.join('\n\n')+x).length>6000){parts.push(buf.join('\n\n'));buf=[]}buf.push(x)}if(buf.length)parts.push(buf.join('\n\n'));
  const lbl=btn.innerHTML;btn.disabled=true;btn.innerHTML='…';
  toast(parts.length>1?`בודק את הטקסט ב־${parts.length} חלקים… זה יכול לקחת כמה דקות`:'בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
- let edits=[],lost=0;
+ let edits=[],lost=0,raw=[];
  try{for(const t of parts){
    const r=await sample(aiPrompt(t),{modelTier:'default',cache:false,maxTokens:4000});
-   const m=(r.text||'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{edits:[]};
+   raw.push(String(r.text||'').slice(0,600));
+   const m=(r.text||'').match(/\{[\s\S]*\}/);let j={edits:[]};try{if(m)j=JSON.parse(m[0])}catch(pe){raw.push('[JSON לא תקין]')}
    for(const x of (j.edits||[])){if(!x||typeof x.from!=='string'||typeof x.to!=='string'||x.from===x.to)continue;
     if(secs.some(sct=>looseFind(sct,x.from)))edits.push(x);else lost++}
   }
  }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='timeout'?'ה־AI לא ענה בזמן. נסה שוב.':err?.code==='offline'?'אין אינטרנט כרגע':'התיקון לא הצליח'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:'')+'. נסה שוב.');btn.disabled=false;btn.innerHTML=lbl;return}
  btn.disabled=false;btn.innerHTML=lbl;
  if(cur!==e)return;
- if(!edits.length){toast(lost?`ה־AI הציע ${lost} תיקונים, אבל לא הצלחתי למצוא אותם בטקסט. נסה שוב.`:'לא נמצאו טעויות לתקן');return}
+ if(!edits.length){ /* show what actually came back, so a failure can be seen and fixed */
+  openDlg(`<h3>לא נמצאו תיקונים</h3><p class="note">${lost?`ה־AI הציע ${lost} תיקונים, אבל לא מצאתי אותם בטקסט.`:'ה־AI לא הציע תיקונים.'} אם יש בדף טעויות, צלם את המסך הזה ושלח — כך אפשר לראות מה קרה.</p><p class="note">גרסה: ${esc((window.YOMAN_VERSION||'')+' · '+(typeof CHANNEL!=='undefined'?CHANNEL:''))} · ${parts.length} חלקים · ${secs.join('').length} תווים</p><pre style="white-space:pre-wrap;direction:rtl;font-size:12px;max-height:40vh;overflow:auto;background:#0001;padding:8px;border-radius:8px">${esc(raw.join('\n---\n'))}</pre>`,()=>{},null,'סגירה');return}
  const show=(x,i)=>{const a=x.from,b=x.to;let s0=0;while(s0<a.length&&a[s0]===b[s0])s0++;let e0=0;while(e0<a.length-s0&&e0<b.length-s0&&a[a.length-1-e0]===b[b.length-1-e0])e0++;
   return `<label class="fixrow"><input type="checkbox" name="f${i}" checked><span>${esc(a.slice(0,s0))}<del>${esc(a.slice(s0,a.length-e0))}</del><ins>${esc(b.slice(s0,b.length-e0))}</ins>${esc(a.slice(a.length-e0))}<small>${esc(x.why||'')}</small></span></label>`};
  openDlg(`<h3>תיקונים מוצעים (${edits.length})</h3><p class="note">${scope}. מה שמסומן יתוקן. מה שתבטל — היומן יזכור ולא יציע שוב. מה שתאשר — היומן ילמד.</p><div class="fixlist">${edits.map(show).join('')}</div>`,
