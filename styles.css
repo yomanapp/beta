@@ -162,3 +162,5 @@ mark{background:light-dark(#fde68a,#6b5a1a);color:inherit;border-radius:2px}
 .fixrow .fixto{display:flex;align-items:center;gap:6px;margin:6px 30px 2px 0}.fixrow .fixto span{color:var(--mute)}
 .fixrow .fixto input{flex:1;width:auto;height:auto;min-width:0;margin:0;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;color:#1e7a3c;background:#1e7a3c12}
 .sec:empty{min-height:1.6em}
+.sw .swown{position:relative}.sw .swown input[type=color]{position:static;opacity:1;width:34px;height:34px;padding:0;border:2px dashed var(--line);border-radius:50%;background:none;cursor:pointer;vertical-align:middle}.sw .swown input[type=radio]{position:absolute;opacity:0;pointer-events:none}.sw .swown input[type=radio]:checked+input[type=color]{border:2px solid var(--ink)}
+.sw .swown input[type=color]::-webkit-color-swatch-wrapper{padding:3px}.sw .swown input[type=color]::-webkit-color-swatch{border:none;border-radius:50%}.sw .swown input[type=color]::-moz-color-swatch{border:none;border-radius:50%}

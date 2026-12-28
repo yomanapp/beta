@@ -16,7 +16,10 @@ const ic={
  fix:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l3-9 3 9M5 16h4"/><path d="M13 15l3 3 5-7"/></svg>',
  ai:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>'
 };
-const DEF_CATS=[{id:'c1',name:'מחשבות על זוגיות',color:'#d0708a'},{id:'c2',name:'תובנות לעצמי',color:'#4f86c6'},{id:'c3',name:'תובנות התפתחות',color:'#4c9a6a'},{id:'c4',name:'רעיונות לכתיבה',color:'#d39a2e'},{id:'c5',name:'רעיונות',color:'#8a6fc4'}];
+const DEF_CATS=[ /* what a new journal starts with; everyone can rename, recolor, add and delete */
+ {id:'c2',name:'תובנות לעצמי',color:'#4f86c6'},{id:'c3',name:'תובנות התפתחות',color:'#4c9a6a'},{id:'c1',name:'מחשבות על זוגיות',color:'#d0708a'},
+ {id:'c4',name:'רגשות — מה עובר עליי',color:'#c4643c'},{id:'c5',name:'רעיונות',color:'#d39a2e'},{id:'c6',name:'הכרת תודה',color:'#3a9fa3'},
+ {id:'c7',name:'משאלות וחלומות',color:'#8a6fc4'},{id:'c8',name:'מטרות וכוונות',color:'#5b6b8c'}];
 const CHANNEL=(window.JCONFIG||{}).channel||'stable';
 const PERSONAL=!!(window.JCONFIG||{}).personal; /* features only for Yaron's own version */
 if(CHANNEL==='beta'){document.title+=' · בטא';document.addEventListener('DOMContentLoaded',()=>{});const h=document.querySelector('.top h1');if(h)h.insertAdjacentHTML('beforeend','<span class="beta">בטא</span>')}
@@ -597,10 +600,10 @@ function bookDlg(b){
  fd=>{const n=fd.get('n').trim();if(!n)return false;if(b)b.name=n;else{const nb={id:newId('b'),name:n};bks().push(nb);openB.add(nb.id)}metaTouch()},
  b?()=>{S.books=bks().filter(x=>x!==b);S.periods.forEach(p=>{if(p.book===b.id)delete p.book});if(fB===b.id)fB='';metaTouch()}:null);
 }
-const colors=['#d0708a','#4f86c6','#4c9a6a','#d39a2e','#8a6fc4','#c4643c','#3a9fa3','#7d7d7d'];
+const colors=['#d0708a','#c4643c','#d39a2e','#b5a33a','#4c9a6a','#3a9fa3','#4f86c6','#5b6b8c','#8a6fc4','#b06aa8','#8b6b4f','#7d7d7d'];
 function catDlg(c){
- openDlg(`<h3>${c?'עריכת קטגוריה':'קטגוריה חדשה'}</h3><label for="cn">שם</label><input type="text" id="cn" name="n" required value="${esc(c?.name)}" placeholder="למשל: חלומות"><label>צבע</label><div class="sw">${colors.map((k,i)=>`<label><input type="radio" name="c" value="${k}" ${(c?c.color===k:i===0)?'checked':''}><span style="background:${k}"></span></label>`).join('')}</div><label class="chk"><input type="checkbox" name="a" ${c?.apart?'checked':''}> קטגוריה נפרדת — הדפים שלה מופיעים רק כשבוחרים בה, ולא ברשימה הכללית</label>`,
- fd=>{const o={name:fd.get('n').trim(),color:fd.get('c'),apart:fd.has('a')};if(!o.name)return false;if(c)Object.assign(c,o);else S.cats.push({id:newId('c'),...o});metaTouch()},
+ openDlg(`<h3>${c?'עריכת קטגוריה':'קטגוריה חדשה'}</h3><label for="cn">שם</label><input type="text" id="cn" name="n" required value="${esc(c?.name)}" placeholder="למשל: חלומות"><label>צבע</label><div class="sw">${colors.map((k,i)=>`<label><input type="radio" name="c" value="${k}" ${(c?c.color===k:i===0)?'checked':''}><span style="background:${k}"></span></label>`).join('')}<label class="swown" title="צבע אחר"><input type="radio" name="c" value="own" ${c&&!colors.includes(c.color)?'checked':''}><input type="color" name="co" value="${c&&!colors.includes(c.color)?c.color:'#e07a5f'}" aria-label="צבע אחר" onclick="this.previousElementSibling.checked=true" oninput="this.previousElementSibling.checked=true"></label></div><label class="chk"><input type="checkbox" name="a" ${c?.apart?'checked':''}> קטגוריה נפרדת — הדפים שלה מופיעים רק כשבוחרים בה, ולא ברשימה הכללית</label>`,
+ fd=>{const o={name:fd.get('n').trim(),color:fd.get('c')==='own'?(fd.get('co')||'#e07a5f'):fd.get('c'),apart:fd.has('a')};if(!o.name)return false;if(c)Object.assign(c,o);else S.cats.push({id:newId('c'),...o});metaTouch()},
  c?()=>{S.cats=S.cats.filter(x=>x!==c);S.entries.forEach(e=>{if(e.cats.includes(c.id)){e.cats=e.cats.filter(x=>x!==c.id);touch(e)}});if(fC===c.id)fC='';metaTouch()}:null);
 }
 function placeDlg(){
