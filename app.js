@@ -178,7 +178,7 @@ function handleShare(){
 }
 function aiErr(err,what){const c=err?.code;
  if(c==='limit')return err.msg==='limit_all'?'ה־AI המשותף הגיע לתקרה החודשית. אפשר להמשיך עם מפתח API משלך — בתפריט, "AI — הגדרות".':`הגעת למגבלת ה־AI ${err.msg==='limit_month'?'החודשית':'היומית'}. אפשר להמשיך עם מפתח API משלך — בתפריט, "AI — הגדרות".`;
- if(c==='need_sync')return 'כדי להשתמש ב־AI צריך להתחבר ל־Google (סימן הסנכרון למעלה).';
+ if(c==='need_sync')return 'כדי להשתמש ב־AI צריך לחבר את היומן ל־Google: בתפריט ← "חיבור סנכרון ל־Google" (גם אם הדפדפן כבר מחובר ל־Google, היומן צריך חיבור משלו).';
  if(c==='not_recognized')return 'השרת לא הצליח לזהות את חשבון ה־Google שלך. נסה שוב בעוד רגע; אם זה חוזר — ספר לי.';
  if(c==='not_granted')return 'מפתח ה־AI לא התקבל — בדוק אותו בתפריט, "AI — הגדרות"';
  if(c==='rate_limited')return 'יותר מדי בקשות — נסה שוב בעוד דקה';
