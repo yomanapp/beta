@@ -173,9 +173,18 @@ function handleShare(){
  if(!t)return;history.replaceState(null,'',location.pathname+location.hash);
  newEntry(toSections(t));toast('הטקסט נכנס לדף חדש');
 }
+function aiErr(err,what){const c=err?.code;
+ if(c==='limit')return err.msg==='limit_all'?'ה־AI המשותף הגיע לתקרה החודשית. אפשר להמשיך עם מפתח API משלך — בתפריט, "AI — הגדרות".':`הגעת למגבלת ה־AI ${err.msg==='limit_month'?'החודשית':'היומית'}. אפשר להמשיך עם מפתח API משלך — בתפריט, "AI — הגדרות".`;
+ if(c==='need_sync')return 'כדי להשתמש ב־AI צריך להתחבר ל־Google (סימן הסנכרון למעלה).';
+ if(c==='not_granted')return 'מפתח ה־AI לא התקבל — בדוק אותו בתפריט, "AI — הגדרות"';
+ if(c==='rate_limited')return 'יותר מדי בקשות — נסה שוב בעוד דקה';
+ if(c==='timeout')return 'ה־AI לא ענה בזמן. נסה שוב.';
+ if(c==='offline')return 'אין אינטרנט כרגע';
+ return what+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:'')}
 function aiKeyDlg(){
  let k='';try{k=localStorage.getItem('j-ai-key')||''}catch(e){}
- openDlg(`<h3>כותרת AI</h3><p class="note">כדי שכפתור "כותרת AI" יעבוד צריך מפתח API של Anthropic (תשלום לפי שימוש, סנטים לכותרת). המפתח נשמר רק במכשיר הזה. בלחיצה על הכפתור נשלח ל־AI רק הדף הנוכחי.</p><label for="ak">מפתח (מתחיל ב־sk-ant-)</label><input type="password" id="ak" name="k" autocomplete="off" value="${esc(k)}">`,
+ let who='';try{who=localStorage.getItem('j-ai-who')||''}catch(e){}
+ openDlg(`<h3>AI — הגדרות</h3><p class="note">כותרת AI ותיקון AI עובדים בלי שום הגדרה, דרך השרת של היומן, עם מגבלה יומית וחודשית. מי שרוצה יותר — יכול להכניס כאן מפתח API משלו של Anthropic, ואז השימוש עליו ובלי מגבלה. המפתח נשמר רק במכשיר הזה. בלחיצה על כפתור AI נשלח רק הדף הנוכחי.</p><label for="ak">מפתח משלך (לא חובה, מתחיל ב־sk-ant-)</label><input type="password" id="ak" name="k" autocomplete="off" value="${esc(k)}">${who?`<p class="note">המזהה שלך למגבלות: <code style="user-select:all">${esc(who)}</code></p>`:''}`,
  fd=>{const v=(fd.get('k')||'').trim();try{v?localStorage.setItem('j-ai-key',v):localStorage.removeItem('j-ai-key')}catch(e){}setTimeout(()=>location.reload(),200)},null,'שמירה');
 }
 function exportBackup(){
@@ -267,7 +276,7 @@ function renderSide(){
  ${S.cats.map(c=>`<div class="srow ${lib&&fC===c.id&&!fB&&!fP?'on':''}"><button data-fca="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button><b>${cnt(e=>e.cats.includes(c.id))}</b><button class="ed eye ${c.apart?'off':''}" data-ap="${esc(c.id)}" aria-pressed="${!!c.apart}" aria-label="${c.apart?'הדפים מוסתרים מהרשימה הכללית — לחץ כדי להציג':'הדפים מופיעים ברשימה הכללית — לחץ כדי להסתיר'}" title="${c.apart?'מוסתר מהרשימה הכללית':'מופיע ברשימה הכללית'}">${c.apart?ic.eyeOff:ic.eye}</button><button class="ed" data-ec="${esc(c.id)}" aria-label="עריכת קטגוריה">${ic.edit}</button></div>`).join('')}
  <div class="sfoot"><p>מוצפן בסיסמה שלך. ${window.JSync&&JSync.wanted()?'מסונכרן ל־Google Drive שלך.':'נשמר במכשיר הזה.'} עובד גם בלי אינטרנט.</p>
  ${window.JSync&&JSync.configured()?(JSync.wanted()?'<button data-syncnow>סנכרון עכשיו</button><button data-syncoff>ניתוק הסנכרון</button>':'<button data-syncon>חיבור סנכרון ל־Google</button>'):''}
- <button data-impfiles>ייבוא קבצים (פתקים, גיבוי)</button><button data-export>הורדת גיבוי</button><button data-aikey>כותרת AI — מפתח</button>
+ <button data-impfiles>ייבוא קבצים (פתקים, גיבוי)</button><button data-export>הורדת גיבוי</button><button data-aikey>AI — הגדרות</button>
  <button data-lex>מילון אישי (שמות ומילים)</button><button data-chpw>שינוי סיסמה</button><button data-logout>ניתוק המכשיר הזה</button></div>`;
 }
 function snippet(e){
@@ -541,7 +550,7 @@ async function aiFix(btn){
    for(const x of (j.edits||[])){if(!x||typeof x.from!=='string'||typeof x.to!=='string'||x.from===x.to)continue;
     if(secs.some(sct=>looseFind(sct,x.from)))edits.push(x);else lost++}
   }
- }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='timeout'?'ה־AI לא ענה בזמן. נסה שוב.':err?.code==='offline'?'אין אינטרנט כרגע':'התיקון לא הצליח'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:'')+'. נסה שוב.');btn.disabled=false;btn.innerHTML=lbl;return}
+ }catch(err){toast(aiErr(err,'התיקון לא הצליח. נסה שוב.'));btn.disabled=false;btn.innerHTML=lbl;return}
  btn.disabled=false;btn.innerHTML=lbl;
  if(cur!==e)return;
  if(!edits.length){ /* show what actually came back, so a failure can be seen and fixed */
@@ -704,7 +713,7 @@ async function aiTitle(btn){
  try{const r=await sample(`כתוב כותרת קצרה (2 עד 6 מילים) בעברית לקטע מתוך יומן אישי. הכותרת צריכה לתפוס את הרעיון המרכזי, בלשון טבעית ולא שיווקית. החזר רק את הכותרת עצמה, בלי מירכאות, בלי נקודה ובלי הסבר.\n\nהקטע:\n${t.slice(0,6000)}`,{modelTier:'quick',cache:false});
   const s=(r.text||'').trim().split('\n')[0].replace(/^[\s"'״׳«»]+|[\s"'״׳«».]+$/g,'');
   if(s){e.title=s;touch(e);if(cur===e){$('#ttl').value=s}toast('הוצעה כותרת — אפשר לשנות אותה')}
- }catch(err){toast(err?.code==='not_granted'?'מפתח ה־AI לא התקבל — בדוק אותו ב"כותרת AI — מפתח"':err?.code==='rate_limited'?'יותר מדי בקשות — נסה שוב בעוד דקה':err?.code==='offline'?'אין אינטרנט כרגע':'לא הצלחתי ליצור כותרת'+(err?.status?` (${err.status}${err.msg?': '+String(err.msg).slice(0,120):''})`:err?.msg?` (${String(err.msg).slice(0,120)})`:''))}
+ }catch(err){toast(aiErr(err,'לא הצלחתי ליצור כותרת'))}
  finally{btn.disabled=false;btn.innerHTML=lbl}
 }
 

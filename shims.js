@@ -248,7 +248,7 @@ const Sync = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) soon(); });
   setInterval(() => { if (!document.hidden) run(false); }, 60000);
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && !running) run(true); }); // tap the mark = sync now
-  return { soon, run, connect: () => run(true), configured, wanted, show, get state() { return state; }, get progress() { return progress; },
+  return { soon, run, connect: () => run(true), configured, wanted, show, get state() { return state; }, get progress() { return progress; }, token: () => getToken(false),
     disconnect() { const sealed = ls.get('jg-seal'); if (AUTH && sealed) post('/revoke', { sealed }).catch(() => {}); ls.set('jg-on', null); ls.set('jg-token', null); ls.set('jg-seal', null); token = null; tokenExp = 0; show(); },
     pendingCount };
 })();
@@ -278,7 +278,26 @@ const dictNs = SR ? (() => {
 
 /* ================= AI title (optional: the person's own Anthropic API key) ================= */
 function aiKey() { try { return localStorage.getItem('j-ai-key') || ''; } catch (e) { return ''; } }
-const sampleNs = aiKey() ? Object.assign(async (prompt, opts = {}) => {
+/* without a key of one's own: AI runs through the journal's helper server, on the owner's account, within limits */
+async function aiViaServer(prompt, opts) {
+  if (!navigator.onLine) throw { code: 'offline' };
+  let t; try { t = await window.JSync.token(); } catch (e) { throw { code: 'need_sync' }; }
+  const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 170000);
+  let r;
+  try { r = await fetch(String(CFG.authServer).replace(/\/+$/, '') + '/ai', { method: 'POST', signal: ac.signal,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
+    body: JSON.stringify({ kind: opts.maxTokens > 1000 ? 'fix' : 'title', prompt: String(prompt) }) }); }
+  catch (e) { clearTimeout(tm); throw { code: e && e.name === 'AbortError' ? 'timeout' : 'network', msg: String(e && e.message || e) }; }
+  clearTimeout(tm);
+  const j = await r.json().catch(() => ({}));
+  if (j.who) { try { localStorage.setItem('j-ai-who', j.who); } catch (e) {} }
+  if (r.status === 429) throw { code: 'limit', msg: j.error };
+  if (r.status === 401) throw { code: 'need_sync' };
+  if (!r.ok) throw { code: 'error', status: r.status, msg: j.error === 'ai_not_configured' ? 'השרת עוד לא הוגדר ל־AI' : (j.msg || j.error || '') };
+  return { text: j.text || '', truncated: j.stop === 'max_tokens', stop: j.stop, kinds: j.kinds };
+}
+const sampleNs = (aiKey() || CFG.authServer) ? Object.assign(async (prompt, opts = {}) => {
+  if (!aiKey()) return aiViaServer(prompt, opts);
   if (!navigator.onLine) throw { code: 'offline' };
   const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 150000);
   let r;
