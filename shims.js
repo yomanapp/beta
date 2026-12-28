@@ -292,7 +292,7 @@ async function aiViaServer(prompt, opts) {
   const j = await r.json().catch(() => ({}));
   if (j.who) { try { localStorage.setItem('j-ai-who', j.who); } catch (e) {} }
   if (r.status === 429) throw { code: 'limit', msg: j.error };
-  if (r.status === 401) throw { code: 'need_sync' };
+  if (r.status === 401) throw { code: 'not_recognized' };
   if (!r.ok) throw { code: 'error', status: r.status, msg: j.error === 'ai_not_configured' ? 'השרת עוד לא הוגדר ל־AI' : (j.msg || j.error || '') };
   return { text: j.text || '', truncated: j.stop === 'max_tokens', stop: j.stop, kinds: j.kinds };
 }
