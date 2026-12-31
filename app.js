@@ -14,6 +14,7 @@ const ic={
  sep:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h18M7 6h10M7 18h10"/></svg>',
  page:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/><path d="M12 10v7M8.5 13.5h7" stroke-linecap="round"/></svg>',
  fix:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l3-9 3 9M5 16h4"/><path d="M13 15l3 3 5-7"/></svg>',
+ alignL:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg>',
  ai:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>'
 };
 const DEF_CATS=[ /* what a new journal starts with; everyone can rename, recolor, add and delete */
@@ -67,7 +68,56 @@ const nowStr=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth
 const day=e=>e.date.slice(0,10);
 const perOf=e=>{if(e.pid){const p=S.periods.find(x=>x.id===e.pid);if(p)return p}return S.periods.find(p=>!p.ex&&day(e)>=p.from&&(!p.to||day(e)<=p.to))};
 const inOrder=(p,list)=>p&&p.ex?list.sort((a,b)=>(a.ord??0)-(b.ord??0)):list;
-const text=e=>e.pages.flat().join('\n');
+/* ---------- rich text: bold / italic / underline and left-aligned lines, kept as invisible marks inside the text ---------- */
+const MKI={'\uE001':['b',1],'\uE002':['b',0],'\uE003':['i',1],'\uE004':['i',0],'\uE005':['u',1],'\uE006':['u',0]},MKO={b:['\uE001','\uE002'],i:['\uE003','\uE004'],u:['\uE005','\uE006']},LTR='\uE010';
+const isMk=c=>c>='\uE000'&&c<='\uE01F';
+const plain=s=>String(s??'').replace(/[\uE000-\uE01F]/g,'');
+/* index in the stored text of the letter at a plain-text position (marks before it are skipped) */
+function rawAt(raw,off){let n=0;for(let i=0;i<raw.length;i++){if(isMk(raw[i]))continue;if(n===off)return i;n++}return raw.length}
+function rawEndAt(raw,off){return off<=0?rawAt(raw,0):rawAt(raw,off-1)+1}
+function toHTML(raw){raw=String(raw??'');if(!plain(raw)&&!raw.includes('\n'))return '';
+ return raw.split('\n').map(line=>{let ltr=false;if(line[0]===LTR){ltr=true;line=line.slice(1)}
+  const f={b:0,i:0,u:0};let out='',buf='';
+  const fl=()=>{if(!buf)return;let h=esc(buf);if(f.u)h='<u>'+h+'</u>';if(f.i)h='<i>'+h+'</i>';if(f.b)h='<b>'+h+'</b>';out+=h;buf=''};
+  for(const ch of line){const k=MKI[ch];if(k){fl();f[k[0]]=k[1]}else if(!isMk(ch))buf+=ch}fl();
+  return `<div${ltr?' dir="ltr"':''}>${out||'<br>'}</div>`}).join('')}
+function fromDOM(root){
+ const lines=[];let ln=null;
+ const fmt=n=>{const f={b:0,i:0,u:0};for(let x=n.parentNode;x&&x!==root;x=x.parentNode){if(x.nodeType!==1)continue;const t=x.tagName,st=x.style||{};
+  if(t==='B'||t==='STRONG'||st.fontWeight==='bold'||+st.fontWeight>=600)f.b=1;if(t==='I'||t==='EM'||st.fontStyle==='italic')f.i=1;if(t==='U'||/underline/.test((st.textDecoration||'')+(st.textDecorationLine||'')))f.u=1}return f};
+ const dirOf=n=>{for(let x=n;x&&x!==root;x=x.parentNode)if(x.nodeType===1&&x.getAttribute('dir'))return x.getAttribute('dir')==='ltr';return false};
+ const start=ltr=>{ln={ltr,runs:[],used:false};lines.push(ln)};
+ const walk=node=>{for(const n of node.childNodes){
+  if(n.nodeType===3){const ps=n.data.split('\n');ps.forEach((s,k)=>{if(k||!ln)start(ln?ln.ltr:dirOf(n.parentNode));ln.used=true;if(s)ln.runs.push([s,fmt(n)])})}
+  else if(n.nodeType===1){const t=n.tagName;
+   if(t==='BR'){if(!ln)start(dirOf(n));ln.used=true;ln=null}
+   else if(/^(DIV|P|LI|H\d|BLOCKQUOTE|PRE)$/.test(t)){const d=n.getAttribute('dir')?n.getAttribute('dir')==='ltr':dirOf(n.parentNode);if(!ln||ln.used)start(d);else ln.ltr=d;walk(n);ln=null}
+   else walk(n)}}};
+ walk(root);
+ return lines.map(l=>{let s=l.ltr?LTR:'';const st={b:0,i:0,u:0};
+  for(const[t,f]of l.runs){for(const k of['b','i','u'])if(st[k]!==f[k]){s+=MKO[k][f[k]?0:1];st[k]=f[k]}s+=t}
+  for(const k of['b','i','u'])if(st[k])s+=MKO[k][1];return s}).join('\n');
+}
+function fragRaw(r){const d=document.createElement('div');d.appendChild(r.cloneContents());return fromDOM(d)}
+/* how many letters of plain text come before (node,off) inside a section */
+function plainOff(el,node,off){const r=document.createRange();r.selectNodeContents(el);try{r.setEnd(node,off)}catch(e){return 0}
+ let n=plain(fragRaw(r)).length;if(node===el&&off>0&&off<el.childNodes.length&&el.childNodes[off].nodeType===1&&el.childNodes[off].tagName==='DIV')n++;return n}
+function locate(el,off){const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let t,last=null;
+ while((t=w.nextNode())){const s=plainOff(el,t,0);if(off>=s&&off<=s+t.length)return{node:t,offset:off-s};if(s>off)break;last=t}
+ for(const d of el.querySelectorAll('div'))if(!plain(d.textContent)&&plainOff(el,d,0)===off)return{node:d,offset:0};
+ if(last)return{node:last,offset:last.length};return{node:el,offset:el.childNodes.length}}
+function selectPlain(el,a,b){const s=document.getSelection(),r=document.createRange();const A=locate(el,a);r.setStart(A.node,A.offset);if(b!=null&&b!==a){const B=locate(el,b);r.setEnd(B.node,B.offset)}else r.collapse(true);s.removeAllRanges();s.addRange(r)}
+const caretTo=(el,off)=>selectPlain(el,off);
+const text=e=>plain(e.pages.flat().join('\n'));
+/* ---------- order: by date; on the same day a hand-set order (seq), then the time, then the import order ---------- */
+function chronoCmp(a,b){const da=day(a),db=day(b);if(da!==db)return da<db?-1:1;
+ if(a.seq!=null&&b.seq!=null&&a.seq!==b.seq)return a.seq-b.seq;
+ if(a.date!==b.date)return a.date<b.date?-1:1;
+ if(a.pid&&a.pid===b.pid&&a.ord!=null&&b.ord!=null&&a.ord!==b.ord)return a.ord-b.ord;
+ return a.id<b.id?-1:a.id>b.id?1:0}
+/* the pages read together with e, oldest first: same period, same kind (separate categories apart) */
+function chainOf(e){const p=perOf(e),ap=apartE(e);return S.entries.filter(x=>(!isEmpty(x)||x===e)&&perOf(x)===p&&apartE(x)===ap).sort(chronoCmp)}
+function numMap(){const m=new Map(),seen=new Set();for(const e of S.entries){if(seen.has(e.id)||isEmpty(e))continue;const ch=chainOf(e);ch.forEach((x,i)=>{seen.add(x.id);m.set(x.id,{n:i+1,t:ch.length})})}return m}
 const suggest=t=>{const s=(t.split(/[.!?\n:—]/).find(x=>x.trim().length>3)||'').trim();if(!s)return'';const w=s.split(/\s+/);return w.slice(0,15).join(' ').replace(/[,،]$/,'')+(w.length>15?'…':'')};
 const titleOf=e=>e.title||suggest(text(e))||'דף ללא כותרת';
 const catById=id=>S.cats.find(c=>c.id===id);
@@ -94,7 +144,7 @@ async function writeDoc(key,ref,makeBody){
  finally{w.busy=false}
 }
 const dirty=new Set();let dT,mT;
-const entryBody=e=>({date:e.date,place:e.place,title:e.title,cats:e.cats,pages:e.pages,u:e.u,...(e.pid?{pid:e.pid,ord:e.ord}:{}),...(e.nt?{nt:1}:{}),...(e.src?{src:e.src}:{}),...(e.dlog&&e.dlog.length?{dlog:e.dlog}:{})});
+const entryBody=e=>({date:e.date,place:e.place,title:e.title,cats:e.cats,pages:e.pages,u:e.u,...(e.pid?{pid:e.pid,ord:e.ord}:{}),...(e.nt?{nt:1}:{}),...(e.seq!=null?{seq:e.seq}:{}),...(e.src?{src:e.src}:{}),...(e.dlog&&e.dlog.length?{dlog:e.dlog}:{})});
 function touch(e){e.u=Date.now();dirty.add(e.id);clearTimeout(dT);dT=setTimeout(flush,700)}
 function flush(){for(const id of[...dirty]){const e=S.entries.find(x=>x.id===id);if(!e||isEmpty(e))continue;dirty.delete(id);writeDoc('e:'+id,entriesCol().doc(id),async()=>({u:e.u,...(await encObj(entryBody(e)))}))}}
 function delEntry(e){S.entries=S.entries.filter(x=>x!==e);dirty.delete(e.id);writeDoc('e:'+e.id,entriesCol().doc(e.id),async()=>null)}
@@ -281,7 +331,7 @@ function renderSide(){
  <div class="sfoot"><p>מוצפן בסיסמה שלך. ${window.JSync&&JSync.wanted()?'מסונכרן ל־Google Drive שלך.':'נשמר במכשיר הזה.'} עובד גם בלי אינטרנט.</p>
  ${window.JSync&&JSync.configured()?(JSync.wanted()?'<button data-syncnow>סנכרון עכשיו</button><button data-syncoff>ניתוק הסנכרון</button>':'<button data-syncon>חיבור סנכרון ל־Google</button>'):''}
  <button data-impfiles>ייבוא קבצים (פתקים, גיבוי)</button><button data-export>הורדת גיבוי</button><button data-aikey>AI — הגדרות</button>
- <button data-lex>מילון אישי (שמות ומילים)</button><button data-chpw>שינוי סיסמה</button><button data-logout>ניתוק המכשיר הזה</button></div>`;
+ <button data-lex>מילון אישי (שמות ומילים)</button><button data-chk>בדיקת תאריכים וסדר</button><button data-chpw>שינוי סיסמה</button><button data-logout>ניתוק המכשיר הזה</button></div>`;
 }
 function snippet(e){
  const t=text(e).replace(/\n+/g,' ');
@@ -296,7 +346,7 @@ function renderLib(){
  const list=sorted().filter(e=>inView(e)&&showIn(e,fC)&&(!q||(titleOf(e)+' '+text(e)+' '+e.place).toLowerCase().includes(ql)));
  const groups=[];
  for(const e of list){const p=perOf(e);const k=p?p.id:'_';let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,p,items:[]});g.items.push(e)}
- groups.forEach(g=>inOrder(g.p,g.items));
+ groups.forEach(g=>{g.items.sort(chronoCmp);if(!(g.p&&g.p.ex))g.items.reverse()});const NUM=numMap();
  const pend=0;
  const bname=fB?(fB==='-'?'ללא ספר':bks().find(b=>b.id===fB)?.name):'';const pname=fP?S.periods.find(p=>p.id===fP)?.name:'';
  const fname=[bname,pname,fC?catById(fC)?.name:''].filter(Boolean).join(' › ');
@@ -308,7 +358,7 @@ function renderLib(){
  <div class="chips">${S.cats.filter(c=>viewCats.has(c.id)||fC===c.id).map(c=>`<button class="chip ${fC===c.id?'on':''}" data-fc="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div>
  ${fname?`<div class="filt">מסונן: <strong>${esc(fname)}</strong><button data-all>הצג הכול</button></div>`:''}
  ${groups.length?groups.map(g=>`<section class="grp"><div class="ghead"><h2>${g.p?esc(g.p.name):'ללא תקופה'}</h2><span>${g.p?`${sd(g.p.from)} – ${g.p.to?sd(g.p.to):'היום'} · `:''}${g.items.length} דפים</span></div>
- ${g.items.map(e=>`<a class="card" href="#${esc(e.id)}"><div class="cmeta">${esc(meta(e))}</div><h3>${esc(titleOf(e))}${e.title?'':'<span class="auto">כותרת אוטומטית</span>'}</h3><p class="snip">${snippet(e)}</p>${e.cats.length?`<div class="tags">${e.cats.map(catById).filter(Boolean).map(c=>`<span><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('')}</div>`:''}</a>`).join('')}</section>`).join(''):`<div class="empty">${!loaded?'טוען את היומן…':none?'היומן ריק עדיין.<br>לחץ על <b>+</b> למטה כדי לכתוב,<br>או על המיקרופון כדי לדבר.':q?'לא נמצא כלום עבור החיפוש הזה':'אין דפים כאן'}</div>`}
+ ${g.items.map(e=>`<a class="card${e.id===lastRead?' last':''}" href="#${esc(e.id)}" data-card="${esc(e.id)}"><div class="cmeta">${NUM.get(e.id)?`<b class="num">${NUM.get(e.id).n}</b>`:''}${esc(meta(e))}</div><h3>${esc(titleOf(e))}${e.title?'':'<span class="auto">כותרת אוטומטית</span>'}</h3><p class="snip">${snippet(e)}</p>${e.cats.length?`<div class="tags">${e.cats.map(catById).filter(Boolean).map(c=>`<span><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</span>`).join('')}</div>`:''}</a>`).join('')}</section>`).join(''):`<div class="empty">${!loaded?'טוען את היומן…':none?'היומן ריק עדיין.<br>לחץ על <b>+</b> למטה כדי לכתוב,<br>או על המיקרופון כדי לדבר.':q?'לא נמצא כלום עבור החיפוש הזה':'אין דפים כאן'}</div>`}
  <div class="fab">${dict?`<button class="mic" data-rec aria-label="הקלטה">${ic.mic}</button>`:''}<button data-new>${ic.plus}<span class="lbl">כתיבה חדשה</span></button></div>`;
 }
 let shownId='';
@@ -316,19 +366,23 @@ function renderEntry(e){
  const keepY=shownId===e.id?window.scrollY:null;shownId=e.id;
  $('#main').className='entry';$('#hback').hidden=false;document.body.classList.add('inentry');
  $('#htools').innerHTML=`<button data-sep aria-label="קו מפריד" title="קו מפריד">${ic.sep}</button><button data-newpage aria-label="עמוד חדש" title="עמוד חדש">${ic.page}</button>${sample?`<button data-ai aria-label="כותרת AI" title="כותרת AI">${ic.ai}</button><button data-fix aria-label="תיקון AI" title="תיקון לשון ודקדוק (AI)">${ic.fix}</button>`:''}${dict?`<button class="hrec" data-rec data-here aria-label="הקלטה" title="הקלטה">${ic.mic}</button>`:''}`;
- const all=sorted().filter(x=>!isEmpty(x)||x===e),i=all.indexOf(e),newer=all[i-1],older=all[i+1],p=perOf(e);
+ const p=perOf(e),ch=chainOf(e),i=ch.indexOf(e);let older=ch[i-1],newer=ch[i+1];
+ if(!older||!newer){const ap=apartE(e),G=S.entries.filter(x=>!isEmpty(x)&&apartE(x)===ap&&perOf(x)!==p);
+  if(!older)older=G.filter(x=>chronoCmp(x,e)<0).sort(chronoCmp).pop();if(!newer)newer=G.filter(x=>chronoCmp(x,e)>0).sort(chronoCmp)[0]}
+ const nm=x=>{const c=chainOf(x);return c.indexOf(x)+1};
  $('#main').innerHTML=`
- <div class="ehead"><a href="#">→ כל היומן</a><span>${p?esc(p.name):''}</span><button data-delentry>מחיקה</button></div>
+ <div class="fbar"><button data-fmt="bold" title="מודגש" aria-label="מודגש"><b>B</b></button><button data-fmt="italic" title="נטוי" aria-label="נטוי"><i>I</i></button><button data-fmt="underline" title="קו תחתון" aria-label="קו תחתון"><u>U</u></button><button data-align title="יישור לשמאל (לטקסט באנגלית)" aria-label="יישור לשמאל">${ic.alignL}</button><span class="fgap"></span><button data-fsz="-1" aria-label="כתב קטן יותר" class="fsz">א<small>−</small></button><input type="range" min="14" max="28" step="1" value="${fsNow()}" data-fsr aria-label="גודל הכתב"><button data-fsz="1" aria-label="כתב גדול יותר" class="fsz big">א<small>+</small></button></div>
+ <div class="ehead"><a href="#">→ כל היומן</a><span>${p?esc(p.name)+' · ':''}${isEmpty(e)&&i<0?'':`קטע ${i+1} מתוך ${ch.length}`}</span><button data-delentry>מחיקה</button></div>
  ${e.pages.map((pg,pi)=>`<section class="page">
-  ${pi===0?`<div class="phead"><div class="meta">${esc(fdate(e))}${e.nt?'':' · '+esc(ftime(e))} · <button class="place" data-place>${esc(e.place||'בחר מיקום')}</button></div>
+  ${pi===0?`<div class="phead"><div class="meta"><button class="when" data-when title="שינוי תאריך ושעה">${esc(fdate(e))} · ${e.nt?'<span class="addt">+ שעה</span>':esc(ftime(e))}</button> · <button class="place" data-place>${esc(e.place||'בחר מיקום')}</button></div>
    <input class="ttl" id="ttl" value="${esc(e.title)}" aria-label="כותרת">
    <div class="chips">${S.cats.map(c=>`<button class="chip ${e.cats.includes(c.id)?'on':''}" data-tc="${esc(c.id)}"><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div></div>`
   :`<div class="pnum">עמוד ${pi+1}</div>`}
-  <div class="pbody">${pg.map((s,si)=>(si?'<div class="sep"></div>':'')+`<div class="sec" contenteditable="plaintext-only" data-p="${pi}" data-s="${si}" data-ph="${pi===0&&si===0?'מה עובר עליך?':'המשך לכתוב…'}"></div>`).join('')}</div>
+  <div class="pbody">${pg.map((s,si)=>(si?'<div class="sep"></div>':'')+`<div class="sec" contenteditable="true" data-p="${pi}" data-s="${si}" data-ph="${pi===0&&si===0?'מה עובר עליך?':'המשך לכתוב…'}"></div>`).join('')}</div>
  </section>`).join('')}
- <div class="pnav">${older?`<a href="#${esc(older.id)}">→ ${esc(titleOf(older))}</a>`:'<span></span>'}${newer?`<a href="#${esc(newer.id)}">${esc(titleOf(newer))} ←</a>`:''}</div>${dict?`<button class="fmic" data-rec data-here aria-label="הקלטה לעמוד הנוכחי">${ic.mic}</button>`:''}`;
+ <div class="pnav">${older?`<a href="#${esc(older.id)}"><small>→ הקודם</small>${nm(older)}. ${esc(titleOf(older))}</a>`:'<span></span>'}${newer?`<a href="#${esc(newer.id)}" class="nx"><small>הבא ←</small>${nm(newer)}. ${esc(titleOf(newer))}</a>`:''}</div>${dict?`<button class="fmic" data-rec data-here aria-label="הקלטה לעמוד הנוכחי">${ic.mic}</button>`:''}`;
  window.__placeBars&&window.__placeBars();
- document.querySelectorAll('.sec').forEach(el=>{const v=e.pages[el.dataset.p][el.dataset.s];el.textContent=v+(v.endsWith('\n')?'\n':'')});
+ document.querySelectorAll('.sec').forEach(el=>{const v=e.pages[el.dataset.p][el.dataset.s];el.innerHTML=toHTML(v);el.classList.toggle('blank',!plain(v))});
  setPh();
  if(keepY!=null)window.scrollTo(0,keepY); /* the page stays where it was, no jump */
 }
@@ -336,15 +390,23 @@ function setPh(){const t=$('#ttl');if(t){const s=suggest(text(cur));t.placeholde
 function herePage(){const a=document.activeElement;if(a?.classList?.contains('sec'))return +a.dataset.p;let i=0;document.querySelectorAll('.page').forEach((el,k)=>{if(el.getBoundingClientRect().top<innerHeight-120)i=k});return i}
 function focusSec(p,s){const el=document.querySelector(`.sec[data-p="${p}"][data-s="${s}"]`);if(!el)return;el.focus({preventScroll:true});const r=el.getBoundingClientRect();if(r.top<70||r.top>innerHeight-120)el.scrollIntoView({block:'nearest'})}
 
+let libY=0,libKey='',lastRead='',libShown=null;
+const viewKey=()=>[fB,fP,fC,q].join('|');
 function route(){
  if(!K)return;
- const id=location.hash.slice(1);
+ const id=location.hash.slice(1);const was=cur;
+ if(!was&&id)libY=window.scrollY,libKey=viewKey();
  if(cur&&cur.id!==id&&!isEmpty(cur))learnFrom(cur);
  if(cur&&cur.id!==id&&isEmpty(cur)&&S.entries.includes(cur))delEntry(cur);
  cur=S.entries.find(e=>e.id===id)||null;
  document.body.classList.remove('open');
- if(cur){lastP=0;const pp=perOf(cur);if(pp){openP.add(pp.id);openB.add(pBook(pp)||'-')}renderEntry(cur)}else{if(fP)openP.add(fP);renderLib()}
- renderSide();window.scrollTo(0,0);
+ if(cur){lastRead=cur.id;libShown=null;const same=was===cur;if(!same)lastP=0;const pp=perOf(cur);if(pp){openP.add(pp.id);openB.add(pBook(pp)||'-')}renderEntry(cur);renderSide();if(!same)window.scrollTo(0,0);return}
+ if(fP)openP.add(fP);renderLib();renderSide();const k=viewKey(),sameList=libShown===k;libShown=k;
+ if(was&&!id){/* back from a page: the list opens where it was, with the page just read in view */
+  window.scrollTo(0,libKey===viewKey()?libY:0);
+  const c=document.querySelector(`.card[data-card="${CSS.escape(lastRead)}"]`);
+  if(c){const r=c.getBoundingClientRect();if(r.top<70||r.bottom>innerHeight-20)c.scrollIntoView({block:'center'})}}
+ else if(!sameList)window.scrollTo(0,0);
 }
 function newEntry(parts){
  const e={id:newId('e'),date:nowStr(),place:S.lastPlace||'',title:'',cats:fC?[fC]:[],pages:[parts&&parts.length?parts:['']],u:Date.now()};
@@ -426,10 +488,10 @@ function splitAtCaret(){
  const p=+el.dataset.p,si=+el.dataset.s;
  const r1=document.createRange();r1.selectNodeContents(el);r1.setEnd(sel.focusNode,sel.focusOffset);
  const r2=document.createRange();r2.selectNodeContents(el);r2.setStart(sel.focusNode,sel.focusOffset);
- let before=r1.toString(),after=r2.toString();
+ let before=fragRaw(r1),after=fragRaw(r2);
  const pgS=cur.pages[p];
- if((!before.trim()&&si>0)||(!after.trim()&&si<pgS.length-1)){toast('כבר יש כאן קו מפריד');return}
- const atLineStart=before===''||before.endsWith('\n'),atLineEnd=after===''||after.startsWith('\n');
+ if((!plain(before).trim()&&si>0)||(!plain(after).trim()&&si<pgS.length-1)){toast('כבר יש כאן קו מפריד');return}
+ const atLineStart=plain(before)===''||plain(before).endsWith('\n'),atLineEnd=plain(after)===''||plain(after).startsWith('\n');
  if(atLineStart&&atLineEnd){/* the cursor is on an empty line: the separator takes that line's place, nothing else moves */
   if(before.endsWith('\n'))before=before.slice(0,-1);if(after.startsWith('\n'))after=after.slice(1)}
  else{before=before.replace(/[ \t]+$/,'');after=after.replace(/^[ \t]+/,'')}
@@ -540,7 +602,7 @@ ${t}
 }
 async function aiFix(btn){
  const e=cur;let secs=e.pages.flat().filter(x=>x.trim());let scope='הדף';
- if(secs.join('\n').length>24000){secs=(e.pages[lastP]||e.pages[0]).filter(x=>x.trim());scope='העמוד הנוכחי'}
+ if(plain(secs.join('\n')).length>24000){secs=(e.pages[lastP]||e.pages[0]).filter(x=>x.trim());scope='העמוד הנוכחי'}
  if(!secs.join('').trim()){toast('אין עדיין טקסט לתקן');return}
  /* long pages go in parts, so nothing is skimmed */
  const parts=[];let buf=[];for(const x of secs){if(buf.length&&(buf.join('\n\n')+x).length>6000){parts.push(buf.join('\n\n'));buf=[]}buf.push(x)}if(buf.length)parts.push(buf.join('\n\n'));
@@ -548,11 +610,11 @@ async function aiFix(btn){
  toast(parts.length>1?`בודק את הטקסט ב־${parts.length} חלקים… זה יכול לקחת כמה דקות`:'בודק את הטקסט… בדף ארוך זה יכול לקחת עד דקה');
  let edits=[],lost=0,raw=[];
  try{for(const t of parts){
-   const r=await sample(aiPrompt(t),{modelTier:'default',cache:false,maxTokens:16000});
+   const r=await sample(aiPrompt(plain(t)),{modelTier:'default',cache:false,maxTokens:16000});
    raw.push(String(r.text||'').slice(0,600)||`[תשובה ריקה · stop: ${r.stop||'?'} · ${r.kinds||'אין בלוקים'}]`);
    const m=(r.text||'').match(/\{[\s\S]*\}/);let j={edits:[]};try{if(m)j=JSON.parse(m[0])}catch(pe){raw.push('[JSON לא תקין]')}
    for(const x of (j.edits||[])){if(!x||typeof x.from!=='string'||typeof x.to!=='string'||x.from===x.to)continue;
-    if(secs.some(sct=>looseFind(sct,x.from)))edits.push(x);else lost++}
+    if(secs.some(sct=>looseFind(plain(sct),x.from)))edits.push(x);else lost++}
   }
  }catch(err){toast(aiErr(err,'התיקון לא הצליח. נסה שוב.'));btn.disabled=false;btn.innerHTML=lbl;return}
  btn.disabled=false;btn.innerHTML=lbl;
@@ -573,7 +635,7 @@ async function aiFix(btn){
    const aiKey=c.old&&c.neu&&c.old.length<40&&c.neu.length<40?c.old.trim()+'→'+c.neu.trim():'';
    if(!fd.get('f'+i)){if(aiKey&&!S.aiNo.includes(aiKey))S.aiNo.push(aiKey);return}
    const to=c.pre+mine+c.post;
-   for(const pg of e.pages){const k=pg.findIndex(s=>looseFind(s,x.from));if(k>=0){const f=looseFind(pg[k],x.from);pg[k]=pg[k].slice(0,f.i)+to+pg[k].slice(f.i+f.len);n++;break}}
+   for(const pg of e.pages){const k=pg.findIndex(s=>looseFind(plain(s),x.from));if(k>=0){const f=looseFind(plain(pg[k]),x.from),raw=pg[k];pg[k]=raw.slice(0,rawAt(raw,f.i))+to+raw.slice(rawEndAt(raw,f.i+f.len));n++;break}}
    if(own){if(aiKey&&!S.aiNo.includes(aiKey))S.aiNo.push(aiKey);
     const k2=c.old.trim()&&mine&&c.old.length<40&&mine.length<40?c.old.trim()+'→'+mine:'';if(k2)S.learn[k2]=(S.learn[k2]||0)+2}
    else if(aiKey)S.learn[aiKey]=(S.learn[aiKey]||0)+1});
@@ -669,16 +731,15 @@ let recAt=null;
 function caretSpot(){const el=document.activeElement,sel=document.getSelection();
  if(!(cur&&el&&el.classList&&el.classList.contains('sec')&&sel&&sel.rangeCount&&el.contains(sel.focusNode)))return null;
  const r=document.createRange();r.selectNodeContents(el);r.setEnd(sel.focusNode,sel.focusOffset);
- return{id:cur.id,p:+el.dataset.p,s:+el.dataset.s,off:r.toString().length}}
+ return{id:cur.id,p:+el.dataset.p,s:+el.dataset.s,off:plainOff(el,sel.focusNode,sel.focusOffset)}}
 function insertAtSpot(at,parts){const pg=cur.pages[at.p];if(!pg||pg[at.s]==null)return false;
- const v=pg[at.s],off=Math.min(at.off,v.length);let before=v.slice(0,off),after=v.slice(off);
- const atLine=!before||before.endsWith('\n');const gapB=before&&!/\s$/.test(before)?' ':'',gapA=after&&!/^\s/.test(after)?(atLine?'\n':' '):'';
+ const v=pg[at.s],ix=rawAt(v,Math.min(at.off,plain(v).length));let before=v.slice(0,ix),after=v.slice(ix);
+ const pb=plain(before),pa=plain(after);const atLine=!pb||pb.endsWith('\n');const gapB=pb&&!/\s$/.test(pb)?' ':'',gapA=pa&&!/^\s/.test(pa)?(atLine?'\n':' '):'';
  const ps=[...parts];ps[0]=before+gapB+ps[0];ps[ps.length-1]=ps[ps.length-1]+gapA+after;
  pg.splice(at.s,1,...ps);touch(cur);renderEntry(cur);
  /* cursor right after the new text */
  const si=at.s+ps.length-1,el=document.querySelector(`.sec[data-p="${at.p}"][data-s="${si}"]`);
- if(el){el.focus({preventScroll:true});const pos=ps[ps.length-1].length-(gapA+after).length;const tn=el.firstChild;
-  if(tn&&tn.nodeType===3){const r=document.createRange();r.setStart(tn,Math.max(0,Math.min(pos,tn.length)));r.collapse(true);const sel=document.getSelection();sel.removeAllRanges();sel.addRange(r)}
+ if(el){el.focus({preventScroll:true});const pos=plain(ps[ps.length-1]).length-plain(gapA+after).length;caretTo(el,Math.max(0,pos));
   const b=el.getBoundingClientRect();if(b.bottom<70||b.top>innerHeight-120)el.scrollIntoView({block:'nearest'})}
  return true}
 function insertParts(parts){
@@ -727,6 +788,98 @@ async function aiTitle(btn){
  finally{btn.disabled=false;btn.innerHTML=lbl}
 }
 
+/* ---------- formatting ---------- */
+try{document.execCommand('defaultParagraphSeparator',false,'div')}catch(e){}
+function inSec(){const el=document.activeElement,sel=document.getSelection();return el&&el.classList&&el.classList.contains('sec')&&sel&&sel.rangeCount&&el.contains(sel.anchorNode)?el:null}
+function fmtCmd(c){if(!inSec()){toast('סמן קודם טקסט בדף');return}document.execCommand(c,false,null);fbarState()}
+function fbarState(){const on=!!inSec();document.querySelectorAll('.fbar [data-fmt]').forEach(b=>{let s=false;try{s=on&&document.queryCommandState(b.dataset.fmt)}catch(e){}b.classList.toggle('on',s)})}
+function alignLines(){const el=inSec();if(!el){toast('שים את הסמן בשורה שרוצים ליישר');return}
+ const r=document.getSelection().getRangeAt(0),A=plainOff(el,r.startContainer,r.startOffset),B=plainOff(el,r.endContainer,r.endOffset);
+ const p=+el.dataset.p,s=+el.dataset.s,lines=cur.pages[p][s].split('\n');let pos=0;const hit=[];
+ lines.forEach((ln,k)=>{const L=plain(ln).length;if(pos<=B&&pos+L>=A)hit.push(k);pos+=L+1});
+ const toL=!hit.every(k=>lines[k][0]===LTR);hit.forEach(k=>{lines[k]=lines[k].replace(/^\uE010/,'');if(toL)lines[k]=LTR+lines[k]});
+ cur.pages[p][s]=lines.join('\n');touch(cur);renderEntry(cur);
+ const n=document.querySelector(`.sec[data-p="${p}"][data-s="${s}"]`);if(n){n.focus({preventScroll:true});selectPlain(n,A,B)}}
+const fsNow=()=>{const v=+(localStorage.getItem('j-fs')||17);return v>=14&&v<=28?v:17};
+function setFs(v,keep=true){v=Math.max(14,Math.min(28,Math.round(v)));
+ const H=document.documentElement.scrollHeight,y=window.scrollY;
+ document.documentElement.style.setProperty('--fs',v+'px');document.documentElement.style.setProperty('--lh',Math.round(v*1.65)+'px');
+ try{localStorage.setItem('j-fs',v)}catch(e){}
+ const r=document.querySelector('[data-fsr]');if(r)r.value=v;
+ if(keep&&H)window.scrollTo(0,y*document.documentElement.scrollHeight/H)}
+setFs(fsNow(),false);
+document.addEventListener('input',ev=>{if(ev.target.matches?.('[data-fsr]'))setFs(+ev.target.value)},true);
+/* pasted text comes in as plain text */
+document.addEventListener('paste',ev=>{const t=ev.target.closest?.('.sec')||ev.target.parentElement?.closest?.('.sec');if(!t)return;ev.preventDefault();const s=(ev.clipboardData||window.clipboardData).getData('text/plain');if(s)document.execCommand('insertText',false,s)});
+document.addEventListener('drop',ev=>{if(ev.target.closest?.('.sec'))ev.preventDefault()});
+
+/* ---------- date and time of a page ---------- */
+function whenDlg(e){
+ openDlg(`<h3>תאריך ושעה</h3><label for="wd">תאריך</label><input type="date" id="wd" name="d" required value="${esc(day(e))}"><label for="wt">שעה</label><input type="time" id="wt" name="t" value="${e.nt?'':esc(e.date.slice(11,16))}"><p class="note">אפשר להשאיר את השעה ריקה. הדף יזוז למקום שלו לפי התאריך.</p>`,
+ fd=>{const d=fd.get('d'),t=fd.get('t');if(!d)return false;if(d!==day(e))delete e.seq;e.date=`${d}T${t||'12:00'}`;e.nt=!t;touch(e);if(!t)toast('נשמר בלי שעה')});
+}
+
+/* ---------- move a page earlier or later (long press on it in the list) ---------- */
+function moveEntry(e,dir,onDone){
+ const ch=chainOf(e).filter(x=>!isEmpty(x)),i=ch.indexOf(e),nb=ch[i+dir];
+ if(!nb){toast(dir<0?'זה כבר הקטע הראשון בתקופה':'זה כבר הקטע האחרון בתקופה');return}
+ const place=()=>{const D=day(nb);const same=ch.filter(x=>day(x)===D&&x!==e);const k=same.indexOf(nb);same.splice(dir<0?k:k+1,0,e);same.forEach((x,j)=>{if(x.seq!==j){x.seq=j;touch(x)}});touch(e);onDone&&onDone()};
+ if(day(nb)===day(e))return place();
+ openDlg(`<h3>להזיז גם את התאריך?</h3><p>הקטע הזה מ־${esc(sd(day(e)))}, והקטע ש${dir<0?'לפניו':'אחריו'} מ־${esc(sd(day(nb)))}. הסדר נקבע לפי התאריך, ולכן כדי להזיז אותו צריך לשנות את התאריך שלו ל־${esc(sd(day(nb)))}.</p>`,
+  ()=>{e.date=day(nb)+e.date.slice(10);place();setTimeout(()=>{const x=S.entries.includes(e)&&document.querySelector(`.card[data-card="${CSS.escape(e.id)}"]`);x&&x.scrollIntoView({block:'center'})},50)},null,'לשנות ולהזיז');
+}
+function moveDlg(e){
+ const show=()=>{const ch=chainOf(e).filter(x=>!isEmpty(x)),i=ch.indexOf(e),p=perOf(e);
+  $('#dlgForm').innerHTML=`<h3>${esc(titleOf(e))}</h3><p class="note">${p?esc(p.name)+' · ':''}קטע ${i+1} מתוך ${ch.length} · ${esc(meta(e))}</p>
+  <div class="mvbtns"><button type="button" data-mv="-1" ${i<=0?'disabled':''}>${p&&p.ex?'↑':'↓'} מוקדם יותר</button><button type="button" data-mv="1" ${i>=ch.length-1?'disabled':''}>${p&&p.ex?'↓':'↑'} מאוחר יותר</button></div>
+  <button type="button" class="link" data-mvwhen>שינוי תאריך ושעה</button>
+  <div class="acts"><button type="button" data-close>סגירה</button></div>`;
+  const c=document.querySelector(`.card[data-card="${CSS.escape(e.id)}"]`);if(c){document.querySelectorAll('.card.moving').forEach(x=>x.classList.remove('moving'));c.classList.add('moving');const r=c.getBoundingClientRect();if(r.top<60||r.bottom>innerHeight*0.55)window.scrollBy(0,r.top-90)}};
+ $('#dlg').hidden=false;dlgSubmit=null;show();
+ $('#dlgForm').onclick=ev=>{const b=ev.target.closest('[data-mv]');if(b){moveEntry(e,+b.dataset.mv,()=>{renderLib();if(!$('#dlg').hidden&&$('#dlgForm [data-mv]'))show();else moveDlg(e)});return}
+  if(ev.target.closest('[data-mvwhen]')){whenDlg(e)}};
+}
+{let lp=null;
+ document.addEventListener('pointerdown',ev=>{const c=ev.target.closest('.card[data-card]');if(!c||ev.button>0)return;
+  const x0=ev.clientX,y0=ev.clientY;lp={c,x0,y0,t:setTimeout(()=>{lp.fired=true;navigator.vibrate&&navigator.vibrate(15);const e=S.entries.find(x=>x.id===c.dataset.card);if(e)moveDlg(e)},550)}});
+ const stop=()=>{if(lp){clearTimeout(lp.t);if(!lp.fired)lp=null}};
+ document.addEventListener('pointermove',ev=>{if(lp&&!lp.fired&&Math.hypot(ev.clientX-lp.x0,ev.clientY-lp.y0)>10)stop()});
+ document.addEventListener('pointerup',stop);document.addEventListener('pointercancel',stop);document.addEventListener('scroll',stop,{passive:true});
+ document.addEventListener('click',ev=>{if(lp&&lp.fired&&ev.target.closest('.card')){ev.preventDefault();ev.stopPropagation();lp=null}},true);
+ document.addEventListener('contextmenu',ev=>{if(ev.target.closest('.card'))ev.preventDefault()});
+}
+
+/* ---------- check dates and order ---------- */
+function checkDlg(){
+ const today=nowStr().slice(0,10),rows=[];const link=e=>`<a href="#${esc(e.id)}" data-close>${esc(titleOf(e))}</a> <small>${esc(sd(day(e)))}</small>`;
+ const live=S.entries.filter(e=>!isEmpty(e));
+ for(const e of live){const p=e.pid&&S.periods.find(x=>x.id===e.pid);
+  if(day(e)>today)rows.push(`<li>${link(e)} — תאריך עתידי</li>`);
+  if(p&&((p.from&&day(e)<p.from)||(p.to&&day(e)>p.to)))rows.push(`<li>${link(e)} — מחוץ לתאריכי התקופה "${esc(p.name)}" (${esc(sd(p.from))}–${esc(p.to?sd(p.to):'היום')})</li>`)}
+ const done=new Set();
+ for(const e of live){const p=perOf(e);if(!p||!p.ex||done.has(p.id))continue;done.add(p.id);
+  const ch=live.filter(x=>perOf(x)===p&&x.ord!=null&&x.pid===p.id).sort(chronoCmp);
+  for(let k=1;k<ch.length;k++){const a0=ch[k-1],b0=ch[k];if(a0.ord>b0.ord&&day(a0)!==day(b0))rows.push(`<li>${link(b0)} — לפי סדר הסדרה הוא בא לפני ${link(a0)}, אבל התאריך שלו מאוחר יותר</li>`)}}
+ openDlg(`<h3>בדיקת תאריכים וסדר</h3><p class="note">נבדקו ${live.length} קטעים. הסדר בכל תקופה נקבע לפי התאריך והשעה. ביום אחד אפשר לשנות את הסדר בלחיצה ארוכה על קטע ברשימה.</p>${rows.length?`<ul class="chk">${rows.slice(0,80).join('')}</ul>${rows.length>80?`<p class="note">ועוד ${rows.length-80}…</p>`:''}<p class="note">לחיצה על קטע פותחת אותו. לחיצה על התאריך בראש הדף משנה אותו.</p>`:'<p>✓ לא נמצאו בעיות: כל הקטעים בתאריכים סבירים ובתוך התקופות שלהם.</p>'}`,null,null);
+ const cb=$('#dlgForm [data-close]');if(cb)cb.textContent='סגירה';
+}
+
+/* ---------- the page stays where it is while typing: the browser is not allowed to jump away from the line being written ---------- */
+{let y0=null,t0=0;
+ const caretBox=()=>{const sel=document.getSelection();if(!sel||!sel.rangeCount)return null;const r=sel.getRangeAt(0).cloneRange();r.collapse(false);
+  let rc=r.getClientRects()[0];if(rc&&(rc.height||rc.top))return rc;
+  let n=sel.focusNode;n=n&&(n.nodeType===1?n:n.parentElement);const ln=n&&(n.closest('.sec>div')||n.closest('.sec'));if(!ln)return null;const b=ln.getBoundingClientRect();return{top:b.top,bottom:Math.min(b.bottom,b.top+parseFloat(getComputedStyle(ln).lineHeight||28))}};
+ const hold=()=>{if(y0==null||Date.now()-t0>450)return;const rc=caretBox();if(!rc)return;
+  const vv=window.visualViewport,vTop=Math.max(vv?vv.offsetTop:0,(document.querySelector('.fbar')?.getBoundingClientRect().bottom)||56)+8,vBot=(vv?vv.offsetTop+vv.height:innerHeight)-24;
+  const top=rc.top+window.scrollY,bot=rc.bottom+window.scrollY;let want=y0;
+  if(top-want<vTop)want=top-vTop-12;else if(bot-want>vBot)want=bot-vBot+12;
+  if(Math.abs(window.scrollY-want)>2)window.scrollTo(0,want)};
+ document.addEventListener('beforeinput',ev=>{if(ev.target.classList?.contains('sec')){y0=window.scrollY;t0=Date.now()}},true);
+ document.addEventListener('input',ev=>{if(!ev.target.classList?.contains('sec'))return;hold();requestAnimationFrame(()=>{hold();requestAnimationFrame(hold)});setTimeout(hold,120)});
+ window.addEventListener('scroll',()=>{if(y0!=null&&Date.now()-t0<450)hold()},{passive:true});
+ document.addEventListener('selectionchange',()=>{if(document.querySelector('.fbar'))fbarState()});
+}
+
 /* ---------- events ---------- */
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b||b.closest('#gate')||b.closest('#dlg')||b.closest('#recOv'))return;const d=b.dataset;
@@ -763,35 +916,41 @@ document.addEventListener('click',ev=>{
  else if('place' in d&&cur)placeDlg();
  else if(d.tc&&cur){const i=cur.cats.indexOf(d.tc);i<0?cur.cats.push(d.tc):cur.cats.splice(i,1);b.classList.toggle('on');touch(cur)}
  else if('sep' in d&&cur)splitAtCaret();
+ else if(d.fmt&&cur)fmtCmd(d.fmt);
+ else if('align' in d&&cur)alignLines();
+ else if(d.fsz){setFs(fsNow()+(+d.fsz))}
+ else if('when' in d&&cur)whenDlg(cur);
+ else if('chk' in d)checkDlg();
  else if('newpage' in d&&cur){cur.pages.push(['']);touch(cur);renderEntry(cur);lastP=cur.pages.length-1;focusSec(lastP,0)}
  else if('ai' in d&&cur&&sample)aiTitle(b);
  else if('delentry' in d&&cur){const e=cur;openDlg(`<h3>למחוק את הדף?</h3><p>"${esc(titleOf(e))}" יימחק מהיומן בכל המכשירים.</p>`,()=>{delEntry(e);cur=null;location.hash=''},null,'מחיקה')}
 });
-document.addEventListener('pointerdown',ev=>{if(ev.target.closest('.htools button,.fmic'))ev.preventDefault()});
+document.addEventListener('pointerdown',ev=>{if(ev.target.closest('.htools button,.fmic,.fbar button'))ev.preventDefault()});
 $('#scrim').onclick=()=>document.body.classList.remove('open');
 document.addEventListener('input',ev=>{
  const t=ev.target;
  if(t.id==='q'){q=t.value;const pos=t.selectionStart;renderLib();const n=$('#q');n.focus();n.setSelectionRange(pos,pos);return}
  if(!cur)return;
- if(t.classList.contains('sec')){cur.pages[t.dataset.p][t.dataset.s]=t.innerText.replace(/\n$/,'');setPh();touch(cur)}
+ if(t.classList.contains('sec')){const v=fromDOM(t);cur.pages[t.dataset.p][t.dataset.s]=v;t.classList.toggle('blank',!plain(v));setPh();touch(cur)}
  else if(t.id==='ttl'){cur.title=t.value;touch(cur)}
 });
 document.addEventListener('focusin',ev=>{const t=ev.target;if(t.classList?.contains('sec'))lastP=+t.dataset.p;
  if(t.id==='ttl'&&cur&&!t.value){const s=suggest(text(cur));if(s){t.value=s;cur.title=s;touch(cur);setTimeout(()=>{try{t.setSelectionRange(s.length,s.length)}catch(e){}},0)}}});
 function delAcross(t,dir,ev){
  if(!cur||!t.classList?.contains('sec'))return;
- if(t.textContent){
+ const txt=plain(fromDOM(t));
+ if(txt){
   const sel=document.getSelection();
-  if(sel&&sel.isCollapsed&&sel.rangeCount){const r=document.createRange();r.selectNodeContents(t);r.setEnd(sel.focusNode,sel.focusOffset);const off=r.toString().length,len=t.textContent.replace(/\n$/,'').length;
+  if(sel&&sel.isCollapsed&&sel.rangeCount){const off=plainOff(t,sel.focusNode,sel.focusOffset),len=txt.length;
    const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
    const join=(a)=>{/* join part a with part a+1: the separator between them goes away */
     const A=pg[a].replace(/\s+$/,''),B=pg[a+1].replace(/^\s+/,'');const glue=A&&B?'\n':'';pg.splice(a,2,A+glue+B);touch(cur);renderEntry(cur);
-    const el=document.querySelector(`.sec[data-p="${p}"][data-s="${a}"]`);if(el){el.focus({preventScroll:true});const tn=el.firstChild;if(tn&&tn.nodeType===3){const rr=document.createRange();rr.setStart(tn,Math.min(A.length,tn.length));rr.collapse(true);sel.removeAllRanges();sel.addRange(rr)}}};
+    const el=document.querySelector(`.sec[data-p="${p}"][data-s="${a}"]`);if(el){el.focus({preventScroll:true});caretTo(el,plain(A).length)}};
    if(dir==='back'&&off===0&&s>0){ev.preventDefault();join(s-1);return}
    if(dir==='fwd'&&off>=len&&s<pg.length-1){ev.preventDefault();join(s);return}
   }
  }
- if(dir==='back'&&!t.textContent){
+ if(dir==='back'&&!txt){
   const p=+t.dataset.p,s=+t.dataset.s,pg=cur.pages[p];
   if(pg.length>1){ev.preventDefault();pg.splice(s,1);touch(cur);renderEntry(cur);const el=document.querySelector(`.sec[data-p="${p}"][data-s="${Math.max(0,s-1)}"]`);if(el){el.focus({preventScroll:true});document.getSelection().selectAllChildren(el);document.getSelection().collapseToEnd()}}
   else if(cur.pages.length>1){ev.preventDefault();cur.pages.splice(p,1);touch(cur);renderEntry(cur);const pp=Math.max(0,p-1);focusSec(pp,cur.pages[pp].length-1)}
