@@ -172,7 +172,7 @@ function subscribe(){
   });
  },e=>{$('#main').innerHTML='<div class="empty">אין גישה לנתונים כרגע. נסה לרענן מאוחר יותר.</div>'});
 }
-function refresh(){if(!cur&&location.hash.length>1&&S.entries.some(e=>e.id===location.hash.slice(1))){route();return}renderSide();if(cur&&!S.entries.includes(cur)){location.hash='';return}if(editing())return;if(cur)renderEntry(cur);else renderLib()}
+function refresh(){if(document.body.classList.contains('dragmode')){refresh.later=true;return}if(!cur&&location.hash.length>1&&S.entries.some(e=>e.id===location.hash.slice(1))){route();return}renderSide();if(cur&&!S.entries.includes(cur)){location.hash='';return}if(editing())return;if(cur)renderEntry(cur);else renderLib()}
 
 /* ---------- gate: setup / unlock ---------- */
 const gate=$('#gate'),gbox=$('#gbox');
@@ -339,7 +339,7 @@ function snippet(e){
  return esc(t.slice(0,160));
 }
 function renderLib(){
- $('#main').className='';$('#htools').innerHTML='';$('#hback').hidden=true;document.body.classList.remove('inentry');
+ $('#main').className='';$('#htools').innerHTML='';fbarShow(false);$('#hback').hidden=true;document.body.classList.remove('inentry');
  const ql=q.toLowerCase();
  const inView=e=>!isEmpty(e)&&(!fP||perOf(e)?.id===fP)&&(!fB||fP||(fB==='-'?!bookOf(e):bookOf(e)===fB));
  const viewCats=new Set(sorted().filter(inView).flatMap(e=>e.cats));
@@ -371,7 +371,7 @@ function renderEntry(e){
   if(!older)older=G.filter(x=>chronoCmp(x,e)<0).sort(chronoCmp).pop();if(!newer)newer=G.filter(x=>chronoCmp(x,e)>0).sort(chronoCmp)[0]}
  const nm=x=>{const c=chainOf(x);return c.indexOf(x)+1};
  $('#main').innerHTML=`
- <div class="fbar"><button data-fmt="bold" title="מודגש" aria-label="מודגש"><b>B</b></button><button data-fmt="italic" title="נטוי" aria-label="נטוי"><i>I</i></button><button data-fmt="underline" title="קו תחתון" aria-label="קו תחתון"><u>U</u></button><button data-align title="יישור לשמאל (לטקסט באנגלית)" aria-label="יישור לשמאל">${ic.alignL}</button><span class="fgap"></span><button data-fsz="-1" aria-label="כתב קטן יותר" class="fsz">א<small>−</small></button><input type="range" min="14" max="28" step="1" value="${fsNow()}" data-fsr aria-label="גודל הכתב"><button data-fsz="1" aria-label="כתב גדול יותר" class="fsz big">א<small>+</small></button></div>
+ 
  <div class="ehead"><a href="#">→ כל היומן</a><span>${p?esc(p.name)+' · ':''}${isEmpty(e)&&i<0?'':`קטע ${i+1} מתוך ${ch.length}`}</span><button data-delentry>מחיקה</button></div>
  ${e.pages.map((pg,pi)=>`<section class="page">
   ${pi===0?`<div class="phead"><div class="meta"><button class="when" data-when title="שינוי תאריך ושעה">${esc(fdate(e))} · ${e.nt?'<span class="addt">+ שעה</span>':esc(ftime(e))}</button> · <button class="place" data-place>${esc(e.place||'בחר מיקום')}</button></div>
@@ -788,7 +788,14 @@ async function aiTitle(btn){
  finally{btn.disabled=false;btn.innerHTML=lbl}
 }
 
-/* ---------- formatting ---------- */
+/* ---------- formatting: a small A button shows next to selected text, and opens the bar ---------- */
+document.body.insertAdjacentHTML('beforeend',`<div class="fbar" id="fbar" hidden><button data-fmt="bold" title="מודגש" aria-label="מודגש"><b>B</b></button><button data-fmt="italic" title="נטוי" aria-label="נטוי"><i>I</i></button><button data-fmt="underline" title="קו תחתון" aria-label="קו תחתון"><u>U</u></button><button data-align title="יישור לשמאל (לטקסט באנגלית)" aria-label="יישור לשמאל">${ic.alignL}</button><span class="fgap"></span><button data-fsz="-1" aria-label="כתב קטן יותר" class="fsz">א<small>−</small></button><input type="range" min="14" max="28" step="1" value="17" data-fsr aria-label="גודל הכתב"><button data-fsz="1" aria-label="כתב גדול יותר" class="fsz big">א<small>+</small></button><button data-fbarx aria-label="סגירה" class="fx">✕</button></div><button type="button" id="selA" data-fbar aria-label="עיצוב טקסט" title="עיצוב טקסט" hidden><span>A</span></button>`);
+function fbarShow(on){const f=$('#fbar');f.hidden=!on;document.body.classList.toggle('fbaron',on);if(on){$('[data-fsr]').value=fsNow();fbarState();$('#selA').hidden=true}}
+function selA(){const b=$('#selA'),el=inSec(),sel=document.getSelection();
+ if(!el||sel.isCollapsed||!$('#fbar').hidden){b.hidden=true;return}
+ const r=sel.getRangeAt(0).getBoundingClientRect(),vv=window.visualViewport,bot=(vv?vv.offsetTop+vv.height:innerHeight)-52;
+ let y=r.bottom+34;if(y>bot)y=Math.max(70,r.top-52);const x=Math.min(innerWidth-52,Math.max(8,r.left+r.width/2-22));
+ b.style.top=y+'px';b.style.left=x+'px';b.hidden=false}
 try{document.execCommand('defaultParagraphSeparator',false,'div')}catch(e){}
 function inSec(){const el=document.activeElement,sel=document.getSelection();return el&&el.classList&&el.classList.contains('sec')&&sel&&sel.rangeCount&&el.contains(sel.anchorNode)?el:null}
 function fmtCmd(c){if(!inSec()){toast('סמן קודם טקסט בדף');return}document.execCommand(c,false,null);fbarState()}
@@ -805,7 +812,7 @@ function setFs(v,keep=true){v=Math.max(14,Math.min(28,Math.round(v)));
  const H=document.documentElement.scrollHeight,y=window.scrollY;
  document.documentElement.style.setProperty('--fs',v+'px');document.documentElement.style.setProperty('--lh',Math.round(v*1.65)+'px');
  try{localStorage.setItem('j-fs',v)}catch(e){}
- const r=document.querySelector('[data-fsr]');if(r)r.value=v;
+ const r=$('[data-fsr]');if(r)r.value=v;
  if(keep&&H)window.scrollTo(0,y*document.documentElement.scrollHeight/H)}
 setFs(fsNow(),false);
 document.addEventListener('input',ev=>{if(ev.target.matches?.('[data-fsr]'))setFs(+ev.target.value)},true);
@@ -839,14 +846,49 @@ function moveDlg(e){
  $('#dlgForm').onclick=ev=>{const b=ev.target.closest('[data-mv]');if(b){moveEntry(e,+b.dataset.mv,()=>{renderLib();if(!$('#dlg').hidden&&$('#dlgForm [data-mv]'))show();else moveDlg(e)});return}
   if(ev.target.closest('[data-mvwhen]')){whenDlg(e)}};
 }
-{let lp=null;
- document.addEventListener('pointerdown',ev=>{const c=ev.target.closest('.card[data-card]');if(!c||ev.button>0)return;
-  const x0=ev.clientX,y0=ev.clientY;lp={c,x0,y0,t:setTimeout(()=>{lp.fired=true;navigator.vibrate&&navigator.vibrate(15);const e=S.entries.find(x=>x.id===c.dataset.card);if(e)moveDlg(e)},550)}});
- const stop=()=>{if(lp){clearTimeout(lp.t);if(!lp.fired)lp=null}};
- document.addEventListener('pointermove',ev=>{if(lp&&!lp.fired&&Math.hypot(ev.clientX-lp.x0,ev.clientY-lp.y0)>10)stop()});
- document.addEventListener('pointerup',stop);document.addEventListener('pointercancel',stop);document.addEventListener('scroll',stop,{passive:true});
+/* put e right after `older` (or right before `newer`); on another day it asks first to take that day's date */
+function placeNear(e,older,newer){
+ const d=day(e);let D=d;
+ if(older&&newer){if(!(day(older)<=d&&d<=day(newer)))D=day(older)}else if(older){if(d<day(older))D=day(older)}else if(newer){if(d>day(newer))D=day(newer)}else return;
+ const apply=()=>{if(D!==d){e.date=D+e.date.slice(10);delete e.seq}
+  const same=chainOf(e).filter(x=>!isEmpty(x)&&x!==e&&day(x)===D);
+  let k=-1;if(older&&same.includes(older))k=same.indexOf(older)+1;else if(newer&&same.includes(newer))k=same.indexOf(newer);
+  if(k>=0){same.splice(k,0,e);same.forEach((x,j)=>{if(x.seq!==j){x.seq=j;touch(x)}})}
+  touch(e);renderLib();const c=document.querySelector(`.card[data-card="${CSS.escape(e.id)}"]`);if(c){c.classList.add('moved');setTimeout(()=>c.classList.remove('moved'),1400)}};
+ if(D===d)return apply();
+ openDlg(`<h3>להזיז גם את התאריך?</h3><p>הקטע הזה מ־${esc(sd(d))}, והמקום החדש שלו בין קטעים מ־${esc(sd(D))}. הסדר נקבע לפי התאריך, ולכן כדי להשאיר אותו שם התאריך שלו ישתנה ל־${esc(sd(D))}.</p>`,()=>{apply()},null,'לשנות ולהזיז');
+}
+/* long press on a page in the list, then drag it up or down; a long press without moving opens the move window */
+{let lp=null,dr=null,raf=0;
+ const cardsOf=c=>[...c.parentElement.querySelectorAll(':scope>.card[data-card]')];
+ const begin=()=>{const c=lp.c,r=c.getBoundingClientRect();navigator.vibrate&&navigator.vibrate(15);
+  dr={c,y0:lp.y,sy:window.scrollY,top0:r.top,h:r.height,ids:cardsOf(c).filter(x=>x!==c).map(x=>x.dataset.card),get others(){return this.ids.map(id=>document.querySelector(`.card[data-card="${CSS.escape(id)}"]`)).filter(Boolean)},line:document.createElement('div'),y:lp.y,moved:false};
+  dr.line.className='dropline';document.body.appendChild(dr.line);c.classList.add('dragging');document.body.classList.add('dragmode');loop()};
+ const slot=()=>{const y=dr.y;let i=dr.others.findIndex(x=>{const r=x.getBoundingClientRect();return y<r.top+r.height/2});if(i<0)i=dr.others.length;return i};
+ const paint=()=>{const dy=dr.y-dr.y0+(window.scrollY-dr.sy);dr.c.style.transform=`translateY(${dy}px)`;
+  const i=slot(),o=dr.others;let ly;if(!o.length){ly=dr.top0}else if(i<o.length)ly=o[i].getBoundingClientRect().top-6;else ly=o[o.length-1].getBoundingClientRect().bottom+4;
+  const pr=dr.c.parentElement.getBoundingClientRect();dr.line.style.cssText=`top:${ly}px;left:${pr.left}px;width:${pr.width}px`};
+ const loop=()=>{if(!dr)return;const vh=window.visualViewport?visualViewport.height:innerHeight;
+  if(dr.y<110)window.scrollBy(0,-Math.ceil((110-dr.y)/8));else if(dr.y>vh-80)window.scrollBy(0,Math.ceil((dr.y-vh+80)/8));paint();raf=requestAnimationFrame(loop)};
+ const finish=ok=>{cancelAnimationFrame(raf);const d0=dr;dr=null;d0.line.remove();d0.c.classList.remove('dragging');d0.c.style.transform='';document.body.classList.remove('dragmode');if(refresh.later){refresh.later=false;setTimeout(refresh,0)}
+  const e=S.entries.find(x=>x.id===d0.c.dataset.card);if(!e||!ok)return;
+  if(!d0.moved){moveDlg(e);return}
+  const o=d0.others,i=(()=>{let k=o.findIndex(x=>{const r=x.getBoundingClientRect();return d0.y<r.top+r.height/2});return k<0?o.length:k})();
+  const above=o[i-1]&&S.entries.find(x=>x.id===o[i-1].dataset.card),below=o[i]&&S.entries.find(x=>x.id===o[i].dataset.card);
+  const p=perOf(e),asc=p&&p.ex;placeNear(e,asc?above:below,asc?below:above)};
+ const down=(c,x,y)=>{if(lp)clearTimeout(lp.t);lp={c,x,y,t:setTimeout(()=>{if(lp){lp.fired=true;begin()}},500)}};
+ const move=(x,y,ev)=>{if(dr){dr.y=y;if(Math.abs(y-dr.y0)>8)dr.moved=true;ev&&ev.cancelable&&ev.preventDefault();return}
+  if(lp&&!lp.fired&&Math.hypot(x-lp.x,y-lp.y)>10){clearTimeout(lp.t);lp=null}};
+ const up=()=>{if(lp&&!lp.fired){clearTimeout(lp.t);lp=null}if(dr)finish(true)};
+ document.addEventListener('touchstart',ev=>{const c=ev.target.closest('.card[data-card]');if(!c||ev.touches.length>1)return;const t=ev.touches[0];down(c,t.clientX,t.clientY)},{passive:true});
+ document.addEventListener('touchmove',ev=>{const t=ev.touches[0];if(t)move(t.clientX,t.clientY,ev)},{passive:false});
+ document.addEventListener('touchend',up);document.addEventListener('touchcancel',()=>{if(lp){clearTimeout(lp.t);lp=null}if(dr)finish(false)});
+ document.addEventListener('mousedown',ev=>{const c=ev.target.closest('.card[data-card]');if(!c||ev.button)return;down(c,ev.clientX,ev.clientY)});
+ document.addEventListener('mousemove',ev=>move(ev.clientX,ev.clientY,ev));document.addEventListener('mouseup',up);
+ document.addEventListener('scroll',()=>{if(lp&&!lp.fired&&!dr){clearTimeout(lp.t);lp=null}},{passive:true});
  document.addEventListener('click',ev=>{if(lp&&lp.fired&&ev.target.closest('.card')){ev.preventDefault();ev.stopPropagation();lp=null}},true);
  document.addEventListener('contextmenu',ev=>{if(ev.target.closest('.card'))ev.preventDefault()});
+ document.addEventListener('dragstart',ev=>{if(ev.target.closest&&ev.target.closest('.card'))ev.preventDefault()});
 }
 
 /* ---------- check dates and order ---------- */
@@ -870,14 +912,15 @@ function checkDlg(){
   let rc=r.getClientRects()[0];if(rc&&(rc.height||rc.top))return rc;
   let n=sel.focusNode;n=n&&(n.nodeType===1?n:n.parentElement);const ln=n&&(n.closest('.sec>div')||n.closest('.sec'));if(!ln)return null;const b=ln.getBoundingClientRect();return{top:b.top,bottom:Math.min(b.bottom,b.top+parseFloat(getComputedStyle(ln).lineHeight||28))}};
  const hold=()=>{if(y0==null||Date.now()-t0>450)return;const rc=caretBox();if(!rc)return;
-  const vv=window.visualViewport,vTop=Math.max(vv?vv.offsetTop:0,(document.querySelector('.fbar')?.getBoundingClientRect().bottom)||56)+8,vBot=(vv?vv.offsetTop+vv.height:innerHeight)-24;
+  const vv=window.visualViewport,vTop=Math.max(vv?vv.offsetTop:0,($('#fbar').hidden?56:$('#fbar').getBoundingClientRect().bottom))+8,vBot=(vv?vv.offsetTop+vv.height:innerHeight)-24;
   const top=rc.top+window.scrollY,bot=rc.bottom+window.scrollY;let want=y0;
   if(top-want<vTop)want=top-vTop-12;else if(bot-want>vBot)want=bot-vBot+12;
   if(Math.abs(window.scrollY-want)>2)window.scrollTo(0,want)};
  document.addEventListener('beforeinput',ev=>{if(ev.target.classList?.contains('sec')){y0=window.scrollY;t0=Date.now()}},true);
  document.addEventListener('input',ev=>{if(!ev.target.classList?.contains('sec'))return;hold();requestAnimationFrame(()=>{hold();requestAnimationFrame(hold)});setTimeout(hold,120)});
  window.addEventListener('scroll',()=>{if(y0!=null&&Date.now()-t0<450)hold()},{passive:true});
- document.addEventListener('selectionchange',()=>{if(document.querySelector('.fbar'))fbarState()});
+ document.addEventListener('selectionchange',()=>{if(!$('#fbar').hidden)fbarState();selA()});
+ window.addEventListener('scroll',()=>{if(!$('#selA').hidden)selA()},{passive:true});
 }
 
 /* ---------- events ---------- */
@@ -917,6 +960,8 @@ document.addEventListener('click',ev=>{
  else if(d.tc&&cur){const i=cur.cats.indexOf(d.tc);i<0?cur.cats.push(d.tc):cur.cats.splice(i,1);b.classList.toggle('on');touch(cur)}
  else if('sep' in d&&cur)splitAtCaret();
  else if(d.fmt&&cur)fmtCmd(d.fmt);
+ else if('fbar' in d)fbarShow(true);
+ else if('fbarx' in d)fbarShow(false);
  else if('align' in d&&cur)alignLines();
  else if(d.fsz){setFs(fsNow()+(+d.fsz))}
  else if('when' in d&&cur)whenDlg(cur);
@@ -925,7 +970,7 @@ document.addEventListener('click',ev=>{
  else if('ai' in d&&cur&&sample)aiTitle(b);
  else if('delentry' in d&&cur){const e=cur;openDlg(`<h3>למחוק את הדף?</h3><p>"${esc(titleOf(e))}" יימחק מהיומן בכל המכשירים.</p>`,()=>{delEntry(e);cur=null;location.hash=''},null,'מחיקה')}
 });
-document.addEventListener('pointerdown',ev=>{if(ev.target.closest('.htools button,.fmic,.fbar button'))ev.preventDefault()});
+document.addEventListener('pointerdown',ev=>{if(ev.target.closest('.htools button,.fmic,.fbar button,#selA'))ev.preventDefault()});
 $('#scrim').onclick=()=>document.body.classList.remove('open');
 document.addEventListener('input',ev=>{
  const t=ev.target;
